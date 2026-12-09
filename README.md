@@ -27,7 +27,7 @@ Status: early beta. Developed and tested on aarch64 in QEMU. The x86_64 build ha
 
 ## Desktop source
 
-GlazeDE is developed in its own [repository](https://github.com/taocilinux/GlazeDE), with the full docs and CI. This repo keeps a checked-in copy under `glaze/` so the ISO builds on its own, and the two don't sync automatically. Make desktop changes in GlazeDE, then run `python3 build/sync-desktop.py` to check for drift, or add `--apply` to refresh the copy. It also reports edits made only in the copy, so they can be reviewed. The ISO recipe and the app sources live here.
+GlazeDE is developed in its own [repository](https://github.com/taocilinux/GlazeDE), with the full docs and CI. This repo keeps a checked-in copy under `glaze/` so the ISO builds on its own, and the two don't sync automatically. Make desktop changes in GlazeDE, then run `python3 build/sync-desktop.py` to check for drift (it reads a GlazeDE checkout at `../glaze`, or pass `--source`), or add `--apply` to refresh the copy. It also reports edits made only in the copy, so they can be reviewed. The ISO recipe and the app sources live here.
 
 ## Build the live ISO (x86_64)
 
