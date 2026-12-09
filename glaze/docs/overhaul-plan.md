@@ -404,7 +404,7 @@ outputs are kept side by side, not overwritten, until then.
   2560×1440 and 1080×2340 (mobile). The shell uses cover-crop for anything
   else. Render with the `resvg` crate (or the Debian `resvg` 0.45 binary
   [vm]) plus the grain pass, at build or install time. SVG stays the source.
-- Licence: the repo's MIT OR Apache-2.0 (as the current manifest says [src]),
+- Licence: the repo's MIT (as the current manifest says [src]),
   or CC0 if the user prefers.
 - Done-check (M1):
   - a contact sheet PNG of all sets × schemes × orientations × seeds;

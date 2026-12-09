@@ -53,5 +53,5 @@ On the Debian ARM64 development VM, `scripts/vm/sync-build.sh` uses `~/glaze`. R
 
 ## License
 
-MIT OR Apache-2.0. Original artwork only; Windows 2000 is a structural
+MIT. Original artwork only; Windows 2000 is a structural
 reference, not an asset source.
