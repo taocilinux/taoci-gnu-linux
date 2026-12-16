@@ -1,3 +1,4 @@
 # arm64-only packages (copied to config/package-lists/arch.list.chroot by auto/config)
 grub-efi-arm64
 linux-image-arm64
+# TODO when the arm64 ISO lands: firmware-qcom-soc (Snapdragon laptops), plus the shared wifi/GPU firmware from amd64.list
