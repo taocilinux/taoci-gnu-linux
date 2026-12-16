@@ -66,7 +66,6 @@ curl
 live-boot
 live-config
 sudo
-openssh-server
 systemd-sysv
 sway
 foot
@@ -138,3 +137,21 @@ libgtk-4-bin
 desktop-file-utils
 shared-mime-info
 plymouth-themes
+# --- base system (Debian only recommends these and the image installs no recommends) ---
+# clock sync, without it TLS and APT fail on machines with a drifting RTC
+systemd-timesyncd
+# ALSA use-case maps and DSP topologies: speakers and mics on SOF laptops
+alsa-ucm-conf
+alsa-topology-conf
+# printer and .local discovery for CUPS and cups-browsed
+avahi-daemon
+libnss-mdns
+# rotates the plain-text logs in /var/log
+logrotate
+xdg-utils
+man-db
+fonts-noto-cjk
+# Thunderbolt authorisation, hybrid GPU switching, rotation and light sensors on 2-in-1s
+bolt
+switcheroo-control
+iio-sensor-proxy

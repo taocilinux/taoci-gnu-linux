@@ -1,5 +1,5 @@
 Package: taoci-snapshot
-Version: 26.12-3
+Version: 26.12-4
 Section: admin
 Priority: optional
 Architecture: all
@@ -10,4 +10,5 @@ Description: Taoci GNU/Linux Btrfs snapshots and rollback
  @home, @snapshots, @var_log, @cache): a snapshot before and after every
  APT run (Snapper's own APT hook), numbered cleanup, and boot entries for
  each snapshot in GRUB (grub-btrfs). A booted read-only snapshot runs with
- a RAM overlay. taoci-rollback makes a snapshot the running system.
+ a RAM overlay. taoci-rollback makes a snapshot the running system. The
+ snapshots stay out of the plocate database.

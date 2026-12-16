@@ -4,6 +4,9 @@ set -e
 case "$1" in
     remove|abort-install|disappear)
         dpkg-divert --package taoci-base --rename --divert /usr/lib/os-release.debian --remove /usr/lib/os-release
+        for f in /etc/issue /etc/issue.net; do
+            dpkg-divert --package taoci-base --rename --divert "$f.debian" --remove "$f"
+        done
         ;;
 esac
 case "$1" in

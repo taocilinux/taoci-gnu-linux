@@ -5,3 +5,7 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/taoci-tuning.conf >/dev/null 2>&1 || true
     udevadm trigger --subsystem-match=block --action=change >/dev/null 2>&1 || true
 fi
+# kernel command line (zswap.enabled=0 from /etc/default/grub.d/40-taoci-tuning.cfg)
+if [ "$1" = configure ] && command -v update-grub >/dev/null && [ -e /boot/grub/grub.cfg ]; then
+    update-grub >/dev/null 2>&1 || true
+fi
