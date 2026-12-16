@@ -13,12 +13,17 @@ isolinux
 # CPU microcode, firmware (non-free-firmware): wifi, bluetooth, GPUs, sound, ethernet
 amd64-microcode
 intel-microcode
+# Snapdragon SoC firmware (firmware-qcom-soc) stays out: it only boots on arm64, see arm64.list
 firmware-linux
 firmware-misc-nonfree
 firmware-amd-graphics
+firmware-intel-graphics
+firmware-intel-misc
+firmware-nvidia-gsp
 firmware-iwlwifi
 firmware-realtek
 firmware-atheros
+firmware-mediatek
 firmware-brcm80211
 firmware-intel-sound
 firmware-sof-signed
