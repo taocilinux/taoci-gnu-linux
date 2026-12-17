@@ -4,7 +4,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
-Depends: distrobox, podman
+Depends: distrobox, podman, bsdextrautils
 Recommends: quickemu
 Description: Taoci Pentest Lab
  One command, taoci-lab, sets up a Kali or Parrot container with its tools (or a full Kali
