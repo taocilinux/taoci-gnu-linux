@@ -119,8 +119,8 @@ generators and review sheets) was retired and is no longer in the repo.
 
 The web and app icons put the brush mark on an ink tile (`#2B2926`), cream
 inner arch on dark. 16-32 px app icons use `web/taoci-app-icon-small.svg`, a
-tighter crop of the same tile. The boot stills still come from the retired
-geometric symbol and need redrawing.
+tighter crop of the same tile. The boot stills centre the brush full lockup over the
+progress bar.
 
 **Fonts.** None are bundled. OFL candidates (package or bundle later with
 licence):
