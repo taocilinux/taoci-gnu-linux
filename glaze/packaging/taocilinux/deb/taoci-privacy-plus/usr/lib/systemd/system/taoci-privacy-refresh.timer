@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh proxy subscription and China rule sets daily
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1d
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,86 @@
+#!/bin/sh
+# taoci-lab: a throwaway pentest box in one command.
+#   taoci-lab                      pick from a short menu
+#   taoci-lab new [kali|parrot] [NAME]     container with the tools (fast, shares the kernel)
+#   taoci-lab new --vm [kali|parrot]       full virtual machine (slower, fully separate)
+#   taoci-lab enter NAME | list | stop NAME | rm NAME
+# Containers get their own home in ~/.local/share/taoci-lab/NAME, never your real one.
+set -eu
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}/taoci-lab
+LABEL=taoci-lab
+
+die() { printf 'taoci-lab: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is missing, run: sudo apt install $2"; }
+
+image() {
+    case $1 in
+        kali)   echo "docker.io/kalilinux/kali-rolling kali-linux-headless" ;;
+        parrot) echo "docker.io/parrotsec/security" ;;
+        *) die "unknown distro '$1' (kali or parrot)" ;;
+    esac
+}
+
+labs() { podman ps -a --filter "label=$LABEL" --format '{{.Names}}	{{.Status}}' 2>/dev/null || true; }
+
+new_box() {
+    distro=${1:-kali}; name=${2:-$distro}
+    spec=$(image "$distro") || exit 1
+    need distrobox distrobox; need podman podman
+    podman container exists "$name" 2>/dev/null && die "a lab called '$name' already exists, use: taoci-lab enter $name"
+    set -- $spec; img=$1; extra=${2:-}
+    mkdir -p "$DATA/$name"
+    echo "Setting up $name. The first time downloads a few GB, so give it a while."
+    distrobox create --yes --name "$name" --image "$img" --home "$DATA/$name" \
+        --additional-flags "--label $LABEL --cap-add=NET_RAW --cap-add=NET_ADMIN" \
+        ${extra:+--additional-packages "$extra"}
+    distrobox enter "$name" -- true
+    echo "Ready. Open it any time with: taoci-lab enter $name"
+    distrobox enter "$name"
+}
+
+new_vm() {
+    distro=${1:-kali}
+    need quickemu quickemu
+    mkdir -p "$DATA/vm" && cd "$DATA/vm"
+    set -- "$distro"-*.conf
+    if [ ! -f "$1" ]; then
+        echo "Downloading $distro. This is a large download."
+        quickget "$distro"
+        set -- "$distro"-*.conf
+    fi
+    [ -f "$1" ] || die "quickget didn't produce a VM for $distro"
+    exec quickemu --vm "$1"
+}
+
+menu() {
+    echo "Pentest Lab"
+    echo
+    if [ -n "$(labs)" ]; then echo "Your labs:"; labs | sed 's/^/  /'; echo; fi
+    echo "  1) New Kali container (recommended)"
+    echo "  2) New Parrot container"
+    echo "  3) New Kali virtual machine"
+    [ -n "$(labs)" ] && echo "  4) Open a lab"
+    printf '> '; read -r c
+    case $c in
+        1) new_box kali ;;
+        2) new_box parrot ;;
+        3) new_vm kali ;;
+        4) printf 'Name: '; read -r n; distrobox enter "$n" ;;
+        *) exit 0 ;;
+    esac
+}
+
+case ${1:-} in
+    "") menu ;;
+    new) shift
+         if [ "${1:-}" = --vm ]; then shift; new_vm "${1:-kali}"; else new_box "$@"; fi ;;
+    enter) [ $# = 2 ] || die "usage: taoci-lab enter NAME"; distrobox enter "$2" ;;
+    list) out=$(labs); [ -n "$out" ] && echo "$out" || echo "No labs yet. Make one with: taoci-lab new" ;;
+    stop) [ $# = 2 ] || die "usage: taoci-lab stop NAME"; distrobox stop --yes "$2" ;;
+    rm)  [ $# = 2 ] || die "usage: taoci-lab rm NAME"
+         distrobox rm --yes --force "$2"
+         printf 'Delete its files in %s too? [y/N] ' "$DATA/$2"; read -r a
+         [ "$a" = y ] && rm -rf "${DATA:?}/$2" ;;
+    -h|--help|help) sed -n '2,8s/^# \{0,1\}//p' "$0" ;;
+    *) die "unknown command '$1' (try taoci-lab --help)" ;;
+esac

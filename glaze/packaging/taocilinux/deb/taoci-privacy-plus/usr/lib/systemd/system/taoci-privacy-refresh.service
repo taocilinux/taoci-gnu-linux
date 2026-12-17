@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh proxy subscription and China rule sets
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/taoci-privacy apply

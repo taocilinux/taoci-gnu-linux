@@ -1,0 +1,16 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "EnableTrackingProtection": { "Value": true, "Locked": false, "Cryptomining": true, "Fingerprinting": true, "EmailTracking": true },
+    "HttpsOnlyMode": "enabled",
+    "NetworkPrediction": false,
+    "DNSOverHTTPS": { "Enabled": false, "Locked": false },
+    "Preferences": {
+      "browser.contentblocking.category": { "Value": "strict", "Status": "default" },
+      "network.prefetch-next": { "Value": false, "Status": "default" },
+      "privacy.globalprivacycontrol.enabled": { "Value": true, "Status": "default" }
+    }
+  }
+}

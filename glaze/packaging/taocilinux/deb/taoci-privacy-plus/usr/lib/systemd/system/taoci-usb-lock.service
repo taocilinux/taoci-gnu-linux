@@ -1,0 +1,12 @@
+[Unit]
+Description=Block new USB devices while the screen is locked
+Requires=usbguard.service
+After=usbguard.service systemd-logind.service
+
+[Service]
+ExecStart=/usr/lib/taoci-privacy/usb-lock-watch
+ExecStopPost=-/usr/bin/usbguard set-parameter ImplicitPolicyTarget allow
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

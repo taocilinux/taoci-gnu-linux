@@ -1,0 +1,30 @@
+# Taoci privacy defaults. Don't edit this file: put your changes in /etc/taoci/privacy.toml
+# (or use Settings > Privacy & Security, or `sudo taoci-privacy set KEY VALUE`).
+schema = 1
+
+[dns]
+mode = "encrypted"            # encrypted | system
+servers = ["auto"]            # auto | quad9 | mullvad | cloudflare
+
+[mac]
+wifi = "stable"               # stable (new address per network) | random (new on every connect) | off
+
+[proxy]                       # needs taoci-privacy-plus
+enabled = false
+mode = "tun"                  # tun (whole system) | system (local proxy on 127.0.0.1:2080)
+links = []                    # vless://, trojan://, hy2://, ss:// links; the fastest working one is used
+subscription = ""             # subscription URL (link list, sing-box JSON or Clash YAML)
+route = "bypass-cn"           # bypass-cn (Chinese sites go direct) | all | tor
+
+[tor]                         # needs taoci-privacy-plus
+enabled = false
+bridges = "snowflake"         # snowflake | obfs4 | none
+
+[killswitch]                  # needs taoci-privacy-full
+enabled = false               # strict: stays on after reboot, nothing leaves until the proxy is up
+
+[usb]                         # needs taoci-privacy-plus
+block_when_locked = false     # turned on by taoci-privacy-plus
+
+[sandbox]                     # needs taoci-privacy-full
+enabled = false               # turned on by taoci-privacy-full: Firefox and Thunderbird run in Firejail

@@ -1,0 +1,12 @@
+Package: taoci-privacy-plus
+Version: 26.12-1
+Section: net
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: taoci-privacy (= 26.12-1), sing-box, tor, lyrebird, snowflake-client, usbguard, python3-yaml
+Description: Taoci privacy, plus getting past network blocks
+ Adds a proxy for networks that block sites (the Great Firewall included): paste a vless://,
+ trojan://, hy2:// or ss:// link or a subscription and the whole system goes through it,
+ with Chinese sites going direct. Also Tor with built-in bridges, and new USB devices are
+ blocked while the screen is locked. Nothing runs until you turn it on.

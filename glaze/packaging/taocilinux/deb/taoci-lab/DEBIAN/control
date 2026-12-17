@@ -1,0 +1,11 @@
+Package: taoci-lab
+Version: 26.12-1
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: distrobox, podman, bsdextrautils
+Recommends: quickemu
+Description: Taoci Pentest Lab
+ One command, taoci-lab, sets up a Kali or Parrot container with its tools (or a full Kali
+ virtual machine through quickemu), with its own home folder so nothing touches yours.

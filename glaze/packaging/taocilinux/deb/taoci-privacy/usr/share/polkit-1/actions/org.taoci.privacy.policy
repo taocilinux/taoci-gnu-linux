@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Taoci GNU/Linux</vendor>
+  <vendor_url>https://taocilinux.org/</vendor_url>
+  <action id="org.taoci.privacy.apply">
+    <description>Change privacy settings</description>
+    <message>Settings needs your password to change how this computer connects to the internet.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/sbin/taoci-privacy</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && command -v taoci-privacy >/dev/null; then
+  for a in firefox firefox-esr thunderbird; do
+    [ "$(readlink /usr/local/bin/$a 2>/dev/null)" = /usr/bin/firejail ] && rm -f /usr/local/bin/$a
+  done
+  taoci-privacy apply >/dev/null 2>&1 || true
+fi
+exit 0

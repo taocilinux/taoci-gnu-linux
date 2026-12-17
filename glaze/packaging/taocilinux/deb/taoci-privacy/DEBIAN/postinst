@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  mkdir -p /etc/taoci/generated /var/lib/taoci-privacy
+  chmod 700 /etc/taoci/generated /var/lib/taoci-privacy
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    sysctl --system >/dev/null 2>&1 || true
+  fi
+  # Live session or chroot (ISO build): write the files, services start on boot.
+  taoci-privacy apply >/dev/null 2>&1 || echo "taoci-privacy: apply failed, run 'sudo taoci-privacy apply' to see why" >&2
+fi
+exit 0
