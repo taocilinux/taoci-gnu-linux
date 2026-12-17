@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pentest Lab
+Comment=Open a Kali or Parrot box for security testing
+Exec=taoci-lab
+Icon=utilities-terminal
+Terminal=true
+Categories=System;Security;
+Keywords=kali;parrot;pentest;security;hacking;distrobox;

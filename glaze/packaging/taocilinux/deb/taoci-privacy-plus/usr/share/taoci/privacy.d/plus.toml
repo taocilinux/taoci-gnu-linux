@@ -1,0 +1,3 @@
+# Turned on by taoci-privacy-plus.
+[usb]
+block_when_locked = true

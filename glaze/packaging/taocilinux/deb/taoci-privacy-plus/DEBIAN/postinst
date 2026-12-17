@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  if [ -d /run/systemd/system ] && command -v usbguard >/dev/null; then
+    # Allow what's plugged in now. Skipped in a chroot (ISO build), where it would list the build machine.
+    if [ ! -s /etc/usbguard/rules.conf ]; then
+      usbguard generate-policy > /etc/usbguard/rules.conf 2>/dev/null || true
+      chmod 600 /etc/usbguard/rules.conf
+    fi
+    # New devices are allowed unless taoci-usb-lock blocks them while the screen is locked.
+    sed -i 's/^ImplicitPolicyTarget=.*/ImplicitPolicyTarget=allow/' /etc/usbguard/usbguard-daemon.conf 2>/dev/null || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl restart usbguard.service >/dev/null 2>&1 || true
+  fi
+  # sing-box's own unit must not start with its default config.
+  systemctl disable sing-box.service >/dev/null 2>&1 || true
+  taoci-privacy apply >/dev/null 2>&1 || echo "taoci-privacy: apply failed, run 'sudo taoci-privacy apply' to see why" >&2
+fi
+exit 0

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Block new USB devices while the screen is locked, allow them again when it unlocks.
+# Reads logind's LockedHint for the active session on seat0 every 2 s (the lock screen sets it).
+# Keyboards and mice are always allowed by /etc/usbguard/rules.d/50-taoci-hid.conf.
+set -u
+last=""
+while :; do
+  s=$(loginctl show-seat seat0 -p ActiveSession --value 2>/dev/null)
+  locked=no
+  [ -n "$s" ] && locked=$(loginctl show-session "$s" -p LockedHint --value 2>/dev/null || echo no)
+  if [ "$locked" != "$last" ]; then
+    if [ "$locked" = yes ]; then usbguard set-parameter ImplicitPolicyTarget block >/dev/null
+    else usbguard set-parameter ImplicitPolicyTarget allow >/dev/null; fi
+    last=$locked
+  fi
+  sleep 2
+done
