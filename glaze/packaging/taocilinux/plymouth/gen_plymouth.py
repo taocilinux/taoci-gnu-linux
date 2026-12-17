@@ -9,7 +9,7 @@ Writes, next to this script:
     taoci-frames/   two-step fallback, dark  (pre-rendered PNG frames, no script support needed)
     taoci-frames-light/  two-step fallback, light
     preview/       contact strip of sampled frames (for review only, not installed)
-and in ~/fedeos/brand/taoci/:
+and in brand/taoci/ at the repo root:
     taoci-boot-animated-dark.svg / -light.svg   SMIL preview of the same motion (no JS)
 
 The motion (identical in all three forms, from one TIMELINE below):
@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BRAND = os.path.expanduser("~/fedeos/brand/taoci")
+BRAND = os.path.join(HERE, "..", "..", "..", "..", "brand", "taoci")
 
 TERRA, INK, CREAM, CHAR = "#D33A26", "#2B2926", "#FAF9F5", "#1F1E1C"   # TERRA: brand red
 
