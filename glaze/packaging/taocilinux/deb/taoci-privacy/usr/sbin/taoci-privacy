@@ -435,7 +435,7 @@ table inet taoci_killswitch {{
 
 
 def sandbox(on):
-    for app in ("firefox-esr", "thunderbird"):
+    for app in ("firefox", "firefox-esr", "thunderbird"):
         link = f"/usr/local/bin/{app}"
         if on and os.path.exists(f"/usr/bin/{app}"):
             if os.path.realpath(p(link)) != "/usr/bin/firejail":
