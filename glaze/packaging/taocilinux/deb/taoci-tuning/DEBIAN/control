@@ -1,5 +1,5 @@
 Package: taoci-tuning
-Version: 26.12-2
+Version: 26.12-3
 Section: admin
 Priority: optional
 Architecture: all
@@ -11,6 +11,7 @@ Description: Taoci GNU/Linux responsiveness and low-memory defaults
  Compressed swap in RAM (zram, zstd, half of memory up to 8 GiB) with the
  matching vm.* settings, the multi-gen LRU with a 1 s working-set
  protection (min_ttl), smaller dirty-page limits so slow disks do not
- stall the desktop, BBR with the fq qdisc, and an I/O scheduler per disk
- type. The Taoci kernel builds most of this in; this package applies the
+ stall the desktop, BBR with the fq qdisc, an I/O scheduler per disk
+ type, zswap off, a game-friendly map count and no split-lock penalty, and
+ no hardware watchdog drivers. The Taoci kernel builds most of this in; this package applies the
  runtime side and also helps on Debian's own kernel.

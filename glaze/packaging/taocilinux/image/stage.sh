@@ -17,6 +17,7 @@ dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-base" "$INC/usr/share/ta
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-snapshot" "$INC/usr/share/taoci/taoci-snapshot.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tools-helper" "$INC/usr/share/taoci/taoci-tools-helper.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tuning" "$INC/usr/share/taoci/taoci-tuning.deb"
+dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-security-defaults" "$INC/usr/share/taoci/taoci-security-defaults.deb"
 # Taoci kernel: local builds (kernel/build-kernel.sh output) when TAOCI_KERNEL_DEBS is set, else the Taoci archive
 rm -rf "$HERE/config/packages.chroot"
 if [ -n "${TAOCI_KERNEL_DEBS:-}" ]; then

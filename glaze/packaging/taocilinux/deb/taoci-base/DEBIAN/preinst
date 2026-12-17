@@ -9,5 +9,9 @@ case "$1" in
             dpkg-divert --package taoci-base --rename --remove /etc/os-release
         fi
         dpkg-divert --package taoci-base --rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
+        # login banners: base-files' Debian text moves aside, taoci-base ships the Taoci ones
+        for f in /etc/issue /etc/issue.net; do
+            dpkg-divert --package taoci-base --rename --divert "$f.debian" --add "$f"
+        done
         ;;
 esac

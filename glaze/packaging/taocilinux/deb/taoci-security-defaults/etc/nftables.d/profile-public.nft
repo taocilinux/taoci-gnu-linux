@@ -1,1 +1,1 @@
-# public: nothing extra inbound (mDNS and taoci-link blocked).
+# public: nothing extra inbound (taoci-link blocked; mDNS from the LAN stays open, see 10-taoci.nft).

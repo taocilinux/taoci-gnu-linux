@@ -1,6 +1,6 @@
 #!/bin/sh
-# Drop docs installed before taoci-base's dpkg path-exclude took effect (keeps copyright files).
+# Drop docs installed before taoci-base's dpkg path-exclude took effect (keeps copyright files and man pages).
 set -e
 find /usr/share/doc -mindepth 1 -type f ! -name copyright -delete
 find /usr/share/doc -mindepth 1 -type d -empty -delete
-rm -rf /usr/share/man/* /usr/share/info/* /usr/share/groff/* /usr/share/lintian/* /usr/share/linda/*
+rm -rf /usr/share/info/* /usr/share/lintian/* /usr/share/linda/*

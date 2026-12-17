@@ -4,3 +4,8 @@ enable fstrim.timer
 enable taoci-flatpak-update.timer
 # D-Bus starts it on first use; no need to spend a second at boot.
 disable blueman-mechanism.service
+# e2scrub only checks ext4 on LVM, which the installer never sets up.
+disable e2scrub_all.timer
+disable e2scrub_reap.service
+# dpkg triggers already rebuild the man index on every install.
+disable man-db.timer

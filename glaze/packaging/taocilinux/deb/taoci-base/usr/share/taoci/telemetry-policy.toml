@@ -3,7 +3,7 @@
 [policy]
 telemetry = false
 crash_upload = false
-connectivity_check = false          # NetworkManager conf.d 20-taoci-connectivity.conf enabled=false
+connectivity_check = false          # no connectivity URI: the distro connectivity-check config package is not installed
 
 # Packages that must never appear in package lists or the rootfs.
 [forbidden_packages]

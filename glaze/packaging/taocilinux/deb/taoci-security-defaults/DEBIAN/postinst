@@ -8,14 +8,13 @@ case "$1" in
     fi
     [ -e /etc/nftables.d/profile-active.nft ] || ln -s profile-public.nft /etc/nftables.d/profile-active.nft
     mkdir -p /var/lib/taoci
+    # enable works offline too, so the image build (a chroot without systemd running) gets the firewall
+    systemctl enable nftables.service apparmor.service >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then
       sysctl --system >/dev/null 2>&1 || true
-      systemctl enable nftables.service >/dev/null 2>&1 || true
-      systemctl enable apparmor.service >/dev/null 2>&1 || true
       systemctl restart nftables.service >/dev/null 2>&1 || true
     fi
     command -v update-grub >/dev/null && update-grub >/dev/null 2>&1 || true
     ;;
 esac
-#DEBHELPER#
 exit 0
