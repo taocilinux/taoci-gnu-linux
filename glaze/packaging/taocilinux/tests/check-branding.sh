@@ -47,7 +47,7 @@ osr() {  # file
 
 if [ -n "$ROOT" ]; then
   osr "$ROOT/usr/lib/os-release"; osr "$ROOT/etc/os-release"
-  for f in etc/issue etc/issue.net etc/lsb-release etc/default/grub etc/default/grub.d usr/share/plymouth/themes usr/share/fastfetch etc/fastfetch boot/grub; do
+  for f in etc/issue etc/issue.net etc/motd etc/lsb-release etc/default/grub etc/default/grub.d usr/share/plymouth/themes usr/share/fastfetch etc/fastfetch boot/grub; do
     [ -e "$ROOT/$f" ] || continue
     h=$(scan "$ROOT/$f"); [ -z "$h" ] || { bad "Debian mark in rootfs/$f"; echo "$h" | head -5 >&2; }
   done
