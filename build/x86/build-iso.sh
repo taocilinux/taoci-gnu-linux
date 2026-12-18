@@ -72,23 +72,19 @@ log "copying sources to $WORK"
 mkdir -p "$WORK"
 rsync -a --delete --exclude .git --exclude 'target' --exclude 'out' --exclude '__pycache__' --exclude '*.pyc' \
   "$SRC/" "$WORK/"
-# keep cargo target dirs in the (volume) work tree between runs
-mkdir -p /work/target-root /work/target-shell /work/target-settings
-
-# ---- stage 1a: Glaze (Rust). Workspace crates share one target dir; the two GTK4 apps are their own workspaces.
+# ---- stage 1a: Glaze (Rust). Keep Cargo output in the volume between runs.
 log "stage 1a: Glaze (release)"
 cd "$WORK/glaze"
-export CARGO_TARGET_DIR=/work/target-root
-cargo build --locked --release -j"$(nproc)" -p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p taoci-care
+CARGO_TARGET_DIR=/work/target-root cargo build --locked --release -j"$(nproc)" \
+  --features glaze-service/dbus -p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-x11 -p taoci-care
+mkdir -p target
+ln -sfn /work/target-root/release target/release
 for app in glaze-shell glaze-settings; do
-  ( cd "apps/$app" && CARGO_TARGET_DIR="/work/target-${app#glaze-}" cargo build --locked --release -j"$(nproc)" )
+  target="/work/target-${app#glaze-}"
+  CARGO_TARGET_DIR="$target" cargo build --locked --release -j"$(nproc)" --manifest-path "apps/$app/Cargo.toml"
+  mkdir -p "apps/$app/target"
+  ln -sfn "$target/release" "apps/$app/target/release"
 done
-unset CARGO_TARGET_DIR
-# stage.sh looks for <repo>/target/release and <repo>/apps/<app>/target/release: link the volume dirs there
-mkdir -p "$WORK/glaze/target" "$WORK/glaze/apps/glaze-shell/target" "$WORK/glaze/apps/glaze-settings/target"
-ln -sfn /work/target-root/release "$WORK/glaze/target/release"
-ln -sfn /work/target-shell/release "$WORK/glaze/apps/glaze-shell/target/release"
-ln -sfn /work/target-settings/release "$WORK/glaze/apps/glaze-settings/target/release"
 
 # ---- stage 1b: Taoci apps (taoci-apps/build-all.sh logic; build deps are already in the image)
 log "stage 1b: Taoci apps (Files, Terminal, Text, Calculator, Monitor, Viewer, Store, Tools)"

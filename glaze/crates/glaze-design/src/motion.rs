@@ -106,14 +106,8 @@ impl Spring {
 
     /// Advance by `dt` seconds (exact solution; any `dt` is stable).
     pub fn step(&mut self, dt: f64) {
-        if self.omega.is_infinite() {
+        if self.omega.is_infinite() || dt <= 0.0 && self.is_settled() {
             self.snap();
-            return;
-        }
-        if !dt.is_finite() || dt <= 0.0 {
-            if self.is_settled() {
-                self.snap();
-            }
             return;
         }
         let w = self.omega;

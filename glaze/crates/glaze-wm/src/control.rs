@@ -10,9 +10,9 @@
 
 use std::path::PathBuf;
 
+use crate::{LayoutScope, ModeRequest};
 use glaze_common::ipc::{ErrorCode, Request, Response, PROTOCOL_VERSION};
 use glaze_common::model::{WindowInfo, WorkspaceInfo};
-use glaze_wm::{LayoutScope, ModeRequest};
 
 /// Environment variable the compositor exports to its children.
 pub const SOCKET_ENV: &str = "GLAZE_COMPOSITOR_SOCKET";
@@ -72,10 +72,13 @@ pub trait ControlTarget {
     fn close(&mut self, id: &str) -> bool;
     /// Apply a layout request; returns the effective mode of the active
     /// workspace afterwards.
-    fn set_layout(&mut self, scope: LayoutScope, request: ModeRequest) -> glaze_wm::LayoutMode;
+    fn set_layout(&mut self, scope: LayoutScope, request: ModeRequest) -> crate::LayoutMode;
     fn workspace_count(&self) -> u32;
 
     // --- Glaze shell extensions (M4) --------------------------------------
+    fn set_overview(&mut self, _open: Option<bool>) -> bool {
+        false
+    }
     fn minimize(&mut self, _id: &str) -> bool {
         false
     }
@@ -97,8 +100,8 @@ pub trait ControlTarget {
         None
     }
     /// Effective mode of `workspace` (or the active one).
-    fn layout_mode(&self, _workspace: Option<u32>) -> glaze_wm::LayoutMode {
-        glaze_wm::LayoutMode::Stacking
+    fn layout_mode(&self, _workspace: Option<u32>) -> crate::LayoutMode {
+        crate::LayoutMode::Stacking
     }
     fn set_frame_colors(&mut self, _c: &crate::frame::FrameColorsMsg) -> bool {
         false
@@ -134,6 +137,10 @@ pub trait ControlTarget {
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ExtRequest {
+    ToggleOverview {
+        #[serde(default)]
+        open: Option<bool>,
+    },
     MinimizeWindow {
         id: String,
     },
@@ -243,6 +250,11 @@ pub fn handle_ext_line(target: &mut dyn ControlTarget, line: &str) -> Option<Ext
     let req: ExtRequest = serde_json::from_str(line.trim()).ok()?;
     Some(match req {
         ExtRequest::Subscribe => ExtReply::Subscribe,
+        ExtRequest::ToggleOverview { open } => ExtReply::Json(if target.set_overview(open) {
+            serde_json::json!({"kind": "ok"})
+        } else {
+            serde_json::json!({"kind": "error", "code": "invalid-request", "message": "task view is unavailable"})
+        }),
         ExtRequest::SetMinimizeRects { namespace, rects } => {
             let ns = namespace.unwrap_or_else(|| "glaze-panel".into());
             ExtReply::Json(if target.set_minimize_rects(&ns, &rects) {
@@ -396,7 +408,7 @@ pub fn handle(target: &mut dyn ControlTarget, req: &Request) -> Response {
 mod tests {
     use super::*;
     use crate::wm::{Applied, WindowManager};
-    use glaze_wm::{LayoutMode, Rect};
+    use crate::{LayoutMode, Rect};
 
     struct Mock(WindowManager);
 

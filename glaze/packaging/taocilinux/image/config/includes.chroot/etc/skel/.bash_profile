@@ -4,14 +4,21 @@
 [ -f ~/.bashrc ] && . ~/.bashrc
 export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 
-if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
+if [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
     export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
     # virtio-gpu without virgl: software cursors are more reliable.
     export WLR_NO_HARDWARE_CURSORS=1
-    # Kernel cmdline taoci.session=sway (boot menu "safe graphics") wins over $GLAZE_BACKEND and session-backend.
+    # The safe graphics entry takes priority over the opt-in Xorg session.
     backend=""
-    case " $(cat /proc/cmdline 2>/dev/null) " in *" taoci.session=sway "*) backend=sway ;; esac
+    case " $(cat /proc/cmdline 2>/dev/null) " in
+        *" taoci.session=sway "*) backend=sway ;;
+        *" taoci.session=x11 "*) backend=x11 ;;
+    esac
     [ -n "$backend" ] || backend="${GLAZE_BACKEND:-$(cat "$HOME/.config/glaze/session-backend" 2>/dev/null)}"
-    case "$backend" in glaze|sway) ;; *) backend=sway ;; esac
+    case "$backend" in
+        x11) exec startx /usr/local/bin/glaze-session run --x11 -- vt1 -keeptty >"$HOME/session.log" 2>&1 ;;
+        glaze|sway) ;;
+        *) backend=sway ;;
+    esac
     exec glaze-session run --backend "$backend" >"$HOME/session.log" 2>&1
 fi

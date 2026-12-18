@@ -70,15 +70,11 @@ fn collect() -> (Vec<Finding>, Vec<String>, Vec<String>) {
     }
     let usage = run("journalctl", &["--disk-usage"]).and_then(|o| parse_journal_usage(&o));
     f.extend(journal_finding(usage, parse_journald_cap(&conf)));
-    let pk: String = run(
+    let pk = run(
         "dpkg-query",
-        &["-W", "-f", "${Status}\t${Package}\n", "linux-image-[0-9]*"],
+        &["-W", "-f", "${Package}\n", "linux-image-[0-9]*"],
     )
-    .unwrap_or_default()
-    .lines()
-    .filter_map(|l| l.strip_prefix("install ok installed\t"))
-    .collect::<Vec<_>>()
-    .join("\n");
+    .unwrap_or_default();
     let kernels = old_kernels(&pk, &run("uname", &["-r"]).unwrap_or_default());
     (f, holds, kernels)
 }

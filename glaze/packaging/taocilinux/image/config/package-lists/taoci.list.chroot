@@ -72,6 +72,14 @@ sway
 foot
 seatd
 xwayland
+# --- native X11 session ---
+xserver-xorg
+xserver-xorg-input-libinput
+xinit
+xauth
+xterm
+xsecurelock
+xss-lock
 mesa-vulkan-drivers
 gnome-themes-extra
 qt5-gtk-platformtheme
