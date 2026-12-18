@@ -37,7 +37,7 @@ docker run --rm --privileged --platform linux/amd64 `
 Get-FileHash out\taoci-gnulinux-amd64.iso -Algorithm SHA256   # compare with out\taoci-gnulinux-amd64.iso.sha256
 ```
 Slim image: add `-e TAOCI_ISO_VARIANT=slim` before `taoci-builder` (the file is then `taoci-gnulinux-amd64-slim.iso`).
-Reset caches: `docker volume rm taoci-work taoci-cargo-registry taoci-cargo-git`. The `taoci-work` volume keeps compiled Rust between runs.
+Reset caches: `docker volume rm taoci-work taoci-cargo-registry taoci-cargo-git`. The `taoci-work` volume keeps compiled Rust between runs. Use a different work volume name per checkout if you build two at once (`build-iso.sh` does that by itself, see (b)).
 `core.autocrlf false` matters: CRLF line endings in the shell scripts break the build (the repo also ships a `.gitattributes` forcing LF).
 
 ## (b) WSL2 Ubuntu (or any Linux host with Docker)
@@ -49,7 +49,7 @@ cd taoci-gnu-linux
 build/x86/build-iso.sh            # add --slim for the small image
 sha256sum -c out/taoci-gnulinux-amd64.iso.sha256
 ```
-Clone inside the WSL filesystem (`~/`), not under `/mnt/c`. On a Debian testing amd64 machine without Docker you could run
+Clone inside the WSL filesystem (`~/`), not under `/mnt/c`. Each checkout gets its own work volume (`taoci-work-<number>`, or set `TAOCI_WORK_VOLUME`), so two checkouts can build at once; a second build of the same checkout refuses to start. On a Debian testing amd64 machine without Docker you could run
 `build/x86/build-iso.sh --in-container` as root after installing the packages listed in `build/x86/Dockerfile`; that path is untested.
 
 ## Writing the ISO to a USB stick on Windows
