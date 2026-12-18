@@ -32,7 +32,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::DisplayHandle;
-use smithay::utils::{Logical, Point, Serial, Size, SERIAL_COUNTER};
+use smithay::utils::{Logical, Point, Rectangle, Serial, Size, SERIAL_COUNTER};
 use smithay::wayland::compositor::{with_states, CompositorClientState, CompositorState};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
@@ -126,6 +126,40 @@ impl WindowEntry {
         }
     }
 
+    /// Keep the pre-resize texture while shrinking. A fast client can
+    /// commit the smaller layout on frame two; stretching that layout back
+    /// to the old bounds would enlarge its contents before shrinking them.
+    pub(crate) fn start_resize(
+        &mut self,
+        anim: WindowAnim,
+        insets: Insets,
+        backend: Option<&mut crate::backend::BackendData>,
+        now: Duration,
+    ) {
+        if anim.is_done(now) {
+            self.anim = None;
+            self.morph = None;
+            return;
+        }
+        if !self
+            .anim
+            .is_some_and(|a| matches!(a.kind, AnimKind::Move | AnimKind::Unsnap) && !a.is_done(now))
+        {
+            self.morph = None;
+        }
+        if self.morph.is_none() && (anim.to.w < anim.from.w || anim.to.h < anim.from.h) {
+            let size = self.window.geometry().size;
+            if let Some(backend) = backend.filter(|_| size.w > 0 && size.h > 0) {
+                let surfaces = backend.capture_window(&self.window);
+                if !surfaces.is_empty() {
+                    let source = insets.outer(Rect::new(0, 0, size.w, size.h));
+                    self.morph = Some((source, surfaces));
+                }
+            }
+        }
+        self.anim = Some(anim);
+    }
+
     /// The xdg toplevel (`None` for an X11 window).
     pub fn toplevel(&self) -> Option<&ToplevelSurface> {
         self.window.toplevel()
@@ -164,6 +198,7 @@ pub struct GhostSurface {
     /// Offset of the surface from the client geometry origin.
     pub offset: Point<i32, Logical>,
     pub size: Size<i32, Logical>,
+    pub src: Rectangle<f64, Logical>,
     pub scale: i32,
     pub transform: smithay::utils::Transform,
 }
@@ -173,10 +208,47 @@ pub struct GhostSurface {
 pub struct TitleBuffer {
     pub buffer: MemoryRenderBuffer,
     pub size: (i32, i32),
+    pub state: TitleState,
 }
+
+impl TitleBuffer {
+    pub fn paint(state: TitleState, palette: &Palette, font: Option<&ab_glyph::FontVec>) -> Self {
+        let canvas = crate::frame::paint_title_bar(&state, palette, font);
+        // Opaque below the rounded corners: lets the damage tracker
+        // skip what is underneath the title bar.
+        let opaque = smithay::utils::Rectangle::new(
+            (0, 5).into(),
+            (canvas.width, (canvas.height - 5).max(0)).into(),
+        );
+        Self {
+            buffer: MemoryRenderBuffer::from_slice(
+                &canvas.data,
+                smithay::backend::allocator::Fourcc::Argb8888,
+                (canvas.width, canvas.height),
+                1,
+                smithay::utils::Transform::Normal,
+                Some(vec![opaque]),
+            ),
+            size: (canvas.width, canvas.height),
+            state,
+        }
+    }
+}
+
+/// Last presented shell popup. Texture handles share the renderer's storage.
+pub struct PopupFrame {
+    pub parent: smithay::reexports::wayland_server::backend::ObjectId,
+    pub rest: Rect,
+    pub surfaces: Vec<GhostSurface>,
+}
+
+pub type PopupFrames =
+    std::collections::HashMap<smithay::reexports::wayland_server::backend::ObjectId, PopupFrame>;
 
 /// A window that is gone but still animating out.
 pub struct Ghost {
+    /// Shell popups stay in their parent surface's layer while closing.
+    pub popup_parent: Option<smithay::reexports::wayland_server::backend::ObjectId>,
     pub rest: Rect,
     pub insets: Insets,
     pub surfaces: Vec<GhostSurface>,
@@ -239,12 +311,22 @@ pub struct State {
     pub xwm: Option<smithay::xwayland::X11Wm>,
     /// XWayland display number (`DISPLAY=:N`).
     pub xdisplay: Option<u32>,
+    /// Glaze Core shell, drawn by the compositor (`GLAZE_PROFILE=core`).
+    pub core: Option<crate::core_shell::Core>,
     /// Mapped override-redirect X11 windows (menus, tooltips).
     pub x11_override: Vec<smithay::xwayland::X11Surface>,
     /// ext-session-lock is active: only lock surfaces are drawn and get input.
     pub locked: bool,
     pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
     pub last_locker_spawn: Option<Instant>,
+    /// logind (DRM session only): lid inhibitor, sleep inhibitor, power calls.
+    pub logind: Option<crate::logind::Logind>,
+    /// The laptop lid is closed (libinput lid switch).
+    pub lid_closed: bool,
+    /// An external monitor was connected at the last lid check.
+    pub lid_docked: bool,
+    /// logind is waiting to sleep until the screen is locked.
+    pub sleep_acks: Vec<std::sync::mpsc::Sender<()>>,
     pub popups: PopupManager,
     pub popup_grab: Option<PopupGrab<Self>>,
 
@@ -278,6 +360,7 @@ pub struct State {
     pub wm: WindowManager,
     pub windows: Vec<WindowEntry>,
     pub ghosts: Vec<Ghost>,
+    pub popup_frames: PopupFrames,
     pub palette: Palette,
     pub title_font: Option<ab_glyph::FontVec>,
     pub motion: MotionConfig,
@@ -333,12 +416,16 @@ pub struct State {
     /// Log-out fade: when it started (the compositor exits at its end).
     pub exit_fade: Option<Duration>,
     pub fade_buf: smithay::backend::renderer::element::solid::SolidColorBuffer,
-    /// First time each layer surface was drawn (popup/menu fade+offset).
-    pub layer_seen:
-        std::collections::HashMap<smithay::reexports::wayland_server::backend::ObjectId, Duration>,
+    /// Mapped layer sheets and their independently animated popup surfaces.
+    pub layer_seen: std::collections::HashMap<
+        smithay::reexports::wayland_server::backend::ObjectId,
+        crate::anim::PopupMotion,
+    >,
     /// Window being resized interactively and the dragged edges.
     pub resizing: Option<(String, crate::frame::Edges)>,
     /// Drag-to-edge snap target shown while moving a window.
+    pub(crate) snap_panel: Option<crate::render::snap_ui::Panel>,
+    pub(crate) snap_release: Option<u32>,
     pub snap_preview: Option<SnapPreview>,
     pub preview_parts: FrameParts,
     /// Task-button rectangles (global) reported by the shell: minimise and
@@ -346,6 +433,13 @@ pub struct State {
     pub minimize_rects: std::collections::HashMap<String, Rect>,
     /// Alt+Tab switcher card (painted when its content changes).
     pub switcher: Option<SwitcherCard>,
+    pub(crate) overview: bool,
+    pub(crate) overview_labels: crate::render::overview::Labels,
+    pub(crate) overview_anim: Option<crate::anim::Tween>,
+    pub(crate) overview_swipe: Option<Point<f64, Logical>>,
+    pub(crate) workspace_slide: Option<crate::workspace_slide::Slide>,
+    pub(crate) overview_press: Option<(crate::render::overview::Hit, Point<f64, Logical>)>,
+    pub(crate) overview_drag: Option<(bool, f64)>,
 }
 
 /// The paper sheet that shows where a dragged window will snap.
@@ -483,10 +577,15 @@ impl State {
             xwayland_shell_state,
             xwm: None,
             xdisplay: None,
+            core: None,
             x11_override: Vec::new(),
             locked: false,
             lock_surfaces: Vec::new(),
             last_locker_spawn: None,
+            logind: None,
+            lid_closed: false,
+            lid_docked: false,
+            sleep_acks: Vec::new(),
             popups: PopupManager::default(),
             popup_grab: None,
             seat,
@@ -507,6 +606,7 @@ impl State {
             wm: WindowManager::new(Rect::new(0, 0, 1280, 800)),
             windows: Vec::new(),
             ghosts: Vec::new(),
+            popup_frames: Default::default(),
             palette: if options.dark {
                 Palette::clay_dark()
             } else {
@@ -537,6 +637,8 @@ impl State {
             applied_keymap,
             config_look: None,
             motion_override: options.motion_override,
+            snap_panel: None,
+            snap_release: None,
             snap_preview: None,
             resizing: None,
             frame_ema_ms: 0.0,
@@ -548,6 +650,13 @@ impl State {
             layer_seen: Default::default(),
             preview_parts: FrameParts::default(),
             switcher: None,
+            overview: false,
+            overview_labels: Default::default(),
+            overview_anim: None,
+            overview_swipe: None,
+            workspace_slide: None,
+            overview_press: None,
+            overview_drag: None,
             minimize_rects: Default::default(),
         })
     }
@@ -724,10 +833,7 @@ impl State {
             let _ = s.set_nonblocking(true);
             match (&*s).write(payload.as_bytes()) {
                 Ok(n) if n == payload.len() => true,
-                Ok(_) => {
-                    info!("control: event subscriber short write; disconnecting");
-                    false
-                }
+                Ok(_) => true, // short write: the next event resyncs anyway
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => true,
                 Err(_) => {
                     info!("control: event subscriber gone");
@@ -802,6 +908,11 @@ impl State {
         self.windows
             .iter()
             .any(|w| w.anim.is_some_and(|a| !a.is_done(now)))
+            || self.overview_anim.is_some_and(|a| !a.is_done(now))
+            || self
+                .workspace_slide
+                .as_ref()
+                .is_some_and(|slide| slide.settling())
             || !self.ghosts.is_empty()
             || self
                 .snap_preview
@@ -819,9 +930,11 @@ impl State {
                 && now.saturating_sub(self.locked_since)
                     < self.motion.duration(crate::anim::durations::LOCK))
             || self.exit_fade.is_some()
-            || self.layer_seen.values().any(|t| {
-                now.saturating_sub(*t) < self.motion.duration(crate::anim::durations::POPUP)
-            })
+            || crate::core_shell::animating(self)
+            || self
+                .layer_seen
+                .values()
+                .any(crate::anim::PopupMotion::running)
     }
 
     // --- lookup ---------------------------------------------------------------
@@ -855,12 +968,17 @@ impl State {
             map.non_exclusive_zone()
         };
         let out = Rect::new(geo.loc.x, geo.loc.y, geo.size.w, geo.size.h);
-        let area = Rect::new(
+        let mut area = Rect::new(
             geo.loc.x + zone.loc.x,
             geo.loc.y + zone.loc.y,
             zone.size.w,
             zone.size.h,
         );
+        if self.core.is_some() {
+            // The Core taskbar is drawn by us, not a layer surface.
+            let bottom = geo.loc.y + geo.size.h - glaze_core_shell::BAR_H;
+            area.h = area.h.min(bottom - area.y);
+        }
         if out != self.wm.output() || area != self.wm.work_area() {
             info!(?out, ?area, "work area");
             self.wm.set_output(out, area);
@@ -896,10 +1014,39 @@ impl State {
         let entry = &mut self.windows[index];
         entry.id = Some(id.clone());
         entry.ext_handle = Some(handle);
+        self.update_snap_minimum(index, &id);
         self.ipc_new.push(id.clone());
         self.wlr_foreign_toplevel_new(&id);
         self.apply_layout(true);
         self.restore_window_keyboard_focus();
+    }
+
+    pub(crate) fn update_snap_minimum(&mut self, index: usize, id: &str) {
+        use smithay::wayland::{compositor::with_states, shell::xdg::SurfaceCachedState};
+        let entry = &self.windows[index];
+        let size = if let Some(top) = entry.toplevel() {
+            with_states(top.wl_surface(), |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceCachedState>()
+                    .current()
+                    .min_size
+            })
+        } else {
+            entry.x11().and_then(|x| x.min_size()).unwrap_or_default()
+        };
+        let insets = if entry.ssd {
+            Insets::FRAMED
+        } else {
+            Insets::NONE
+        };
+        self.wm.set_min_outer(
+            id,
+            (
+                size.w.saturating_add(insets.left + insets.right),
+                size.h.saturating_add(insets.top + insets.bottom),
+            ),
+        );
     }
 
     /// The close animation for a window that is going away, or `None` when
@@ -936,6 +1083,7 @@ impl State {
                 let surfaces = self.capture_surfaces(&entry.window);
                 if !surfaces.is_empty() {
                     self.ghosts.push(Ghost {
+                        popup_parent: None,
                         rest,
                         insets: entry.insets(&self.wm),
                         surfaces,
@@ -959,6 +1107,10 @@ impl State {
 
     /// Mirror the window manager onto surfaces. `animate` = play transitions.
     pub fn apply_layout(&mut self, animate: bool) {
+        // A client acknowledging its new size triggers another layout pass.
+        if self.snap_panel.as_ref().is_some_and(|p| !p.valid(self)) {
+            self.snap_panel = None;
+        }
         let ws_now = self.wm.active_workspace();
         let ws_dir: i32 = match ws_now.cmp(&self.last_workspace) {
             std::cmp::Ordering::Greater => 1,
@@ -980,7 +1132,8 @@ impl State {
             let insets = self.windows[i].insets(&self.wm);
             let managed = self.wm.get(&id).cloned();
             let minimized = managed.as_ref().is_some_and(|w| w.minimized);
-            let tiled = self.wm.is_tiled(&id);
+            let tiled =
+                self.wm.is_tiled(&id) || managed.as_ref().is_some_and(|w| w.snapped.is_some());
             let taskbar_rect = self
                 .minimize_rects
                 .get(&id)
@@ -1043,7 +1196,12 @@ impl State {
                                 Some(a) => a.sample(now).rect,
                                 None => RectF::from(entry.rest.unwrap_or(rect)),
                             };
-                            entry.anim = Some(WindowAnim::moving(from, rect, now, &motion));
+                            entry.start_resize(
+                                WindowAnim::moving(from, rect, now, &motion),
+                                insets,
+                                self.backend.as_mut(),
+                                now,
+                            );
                         }
                     }
                     entry.rest = Some(rect);
@@ -1184,6 +1342,17 @@ impl State {
     /// Finish animations that ended: minimised windows stop being drawn.
     pub fn retire_animations(&mut self) {
         let now = self.now();
+        crate::workspace_slide::retire(self, now);
+        // Stop scheduling frames even if a popup's output is no longer drawn.
+        for motion in self.layer_seen.values_mut() {
+            if motion.finish_if_due(now) {
+                self.needs_redraw = true;
+            }
+        }
+        if self.overview_anim.is_some_and(|a| a.is_done(now)) {
+            self.overview_anim = None;
+            self.needs_redraw = true;
+        }
         for entry in &mut self.windows {
             if let Some(a) = entry.anim {
                 if a.is_done(now) {
@@ -1253,25 +1422,11 @@ impl State {
                         entry.prev_title = Some((old, self.start_time.elapsed()));
                     }
                 }
-                let canvas =
-                    crate::frame::paint_title_bar(&state, &self.palette, self.title_font.as_ref());
-                // Opaque below the rounded corners: lets the damage tracker
-                // skip what is underneath the title bar.
-                let opaque = smithay::utils::Rectangle::new(
-                    (0, 5).into(),
-                    (canvas.width, (canvas.height - 5).max(0)).into(),
-                );
-                entry.title_buffer = Some(TitleBuffer {
-                    buffer: MemoryRenderBuffer::from_slice(
-                        &canvas.data,
-                        smithay::backend::allocator::Fourcc::Argb8888,
-                        (canvas.width, canvas.height),
-                        1,
-                        smithay::utils::Transform::Normal,
-                        Some(vec![opaque]),
-                    ),
-                    size: (canvas.width, canvas.height),
-                });
+                entry.title_buffer = Some(TitleBuffer::paint(
+                    state.clone(),
+                    &self.palette,
+                    self.title_font.as_ref(),
+                ));
                 entry.title_state = Some(state);
                 self.needs_redraw = true;
             }

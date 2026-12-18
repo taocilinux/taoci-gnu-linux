@@ -62,6 +62,7 @@ Clone inside the WSL filesystem (`~/`), not under `/mnt/c`. Each checkout gets i
 - **Secure Boot: turn it off** in the firmware setup (the GRUB image is not signed with a Microsoft-trusted key). BIOS/CSM or UEFI both work.
 - Boot menu key (F12, F10, Esc, F9 depending on the vendor), pick the USB stick (the "UEFI:" entry for UEFI mode).
 - Boot menu entries: **Live**, **Live (safe graphics: nomodeset, Sway session)**, **Live to RAM** (copies the system into memory, about 4 GB RAM needed, stick can be removed).
+- To try Glaze on Xorg, append `taoci.session=x11` to the **Live** entry's kernel command line. For subsequent console logins on an installed system, put `x11` in `~/.config/glaze/session-backend`. If you use a display manager, select **Glaze (X11)** there. On Xorg, Super+Enter opens an X11 terminal.
 - If the screen stays black or the desktop does not appear: reboot and pick *safe graphics*. Glaze starts its own DRM compositor first and falls back to Sway by itself; safe graphics goes straight to Sway on the simple framebuffer driver.
 - Graphics: Intel and AMD (Mesa) and NVIDIA through the open **nouveau** driver only. The proprietary NVIDIA driver is **not supported** in this image.
 - Wi-Fi/Bluetooth firmware for Intel, Realtek, Atheros, Broadcom (brcm80211) is included; other chips (e.g. Broadcom wl, some MediaTek) may not work.

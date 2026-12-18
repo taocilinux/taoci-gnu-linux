@@ -61,10 +61,8 @@ impl AppRegistry {
 
     /// Discover from an explicit set of data directories (test-friendly).
     pub fn discover_in(dirs: &[PathBuf], options: DiscoverOptions) -> Self {
-        // id -> entry; first (highest precedence) definition wins, even when
-        // Hidden=true or NoDisplay=true suppresses it.
+        // id -> entry; first (highest precedence) definition wins.
         let mut map: BTreeMap<String, AppEntry> = BTreeMap::new();
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for dir in dirs {
             let apps_dir = dir.join("applications");
             if !apps_dir.is_dir() {
@@ -74,7 +72,7 @@ impl AppRegistry {
                 let Some(id) = desktop_id(&apps_dir, &path) else {
                     continue;
                 };
-                if !seen.insert(id.clone()) {
+                if map.contains_key(&id) {
                     continue; // shadowed by a higher-precedence entry
                 }
                 let Ok(text) = std::fs::read_to_string(&path) else {

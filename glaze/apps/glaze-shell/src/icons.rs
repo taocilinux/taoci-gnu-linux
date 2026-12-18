@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use glaze_common::brand::{Brand, Logo, OsRelease};
 use glaze_common::color::Color;
-use glaze_common::config::BrandingConfig;
+use glaze_common::config::{BrandingConfig, IconStyle};
 use gtk4::prelude::*;
 use gtk4::{gdk, gdk_pixbuf};
 
@@ -48,6 +48,28 @@ fn icon_dirs() -> Vec<PathBuf> {
             })
             .clone()
     })
+}
+
+/// Apply the desktop icon theme in the shell's GTK process.
+pub fn apply_theme(style: IconStyle) {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let theme = gtk4::IconTheme::for_display(&display);
+    let settings = gtk4::Settings::for_display(&display);
+    if style == IconStyle::Paper
+        && theme
+            .search_path()
+            .iter()
+            .any(|path| path.join("Paper/index.theme").is_file())
+    {
+        if settings.gtk_icon_theme_name().as_deref() != Some("Paper") {
+            settings.set_gtk_icon_theme_name(Some("Paper"));
+            eprintln!("[glaze-shell] icon theme: Paper");
+        }
+    } else {
+        settings.reset_property("gtk-icon-theme-name");
+    }
 }
 
 /// Read an icon's SVG source.
@@ -324,29 +346,33 @@ fn theme_icon(name: &str, size: i32) -> Option<gtk4::Widget> {
     Some(img.upcast())
 }
 
-/// Monochrome Start-button icon. Taoci draws its own mark (the `taoci-logo`
-/// icon) in the button's ink, falling back to the ink "start" glyph; other
-/// distros get the os-release `LOGO` theme icon when installed, else the
-/// neutral Glaze mark. An explicit `[branding] logo` file or `glaze` wins.
+/// Start-button icon. Taoci shows its brush mark; other distros get the
+/// os-release `LOGO` theme icon when installed. An unrecognised os-release
+/// gets a plain O ring, like Plasma's neutral launcher. An explicit
+/// `[branding] logo` file wins.
 pub fn start_icon(brand: &Brand, size: i32, color: Color, stroke: f64) -> gtk4::Widget {
-    let dots = || icons_start(size, color, stroke);
+    let ring = || ring_icon(size, color, stroke);
     match &brand.logo {
-        Logo::Taoci => distro_mark_path()
-            .and_then(|p| distro_mark(&p, size, color))
-            .map(|t| picture(&t, size))
-            .unwrap_or_else(dots),
-        Logo::File(p) => file_logo(p, size).unwrap_or_else(dots),
-        Logo::Glaze | Logo::Distro(_) => {
-            if let Some(w) = brand.os_icon.as_deref().and_then(|n| theme_icon(n, size)) {
-                return w;
-            }
-            let svg = include_str!("../resources/glaze-mark.svg")
-                .replace("currentColor", &color.to_rgb().to_hex());
-            match render_svg(&svg, size) {
-                Some(t) => picture(&t, size),
-                None => dots(),
-            }
-        }
+        Logo::Taoci => taoci_symbol(size, color.relative_luminance() > 0.5).unwrap_or_else(ring),
+        Logo::File(p) => file_logo(p, size).unwrap_or_else(ring),
+        Logo::Glaze | Logo::Distro(_) => brand
+            .os_icon
+            .as_deref()
+            .and_then(|n| theme_icon(n, size))
+            .unwrap_or_else(ring),
+    }
+}
+
+/// The neutral launcher mark: an O ring in the text colour.
+fn ring_icon(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/></svg>",
+        color.to_rgb().to_hex(),
+        (stroke * 1.6).max(2.0)
+    );
+    match render_svg(&svg, size) {
+        Some(t) => picture(&t, size),
+        None => icons_start(size, color, stroke),
     }
 }
 
