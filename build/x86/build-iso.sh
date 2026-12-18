@@ -38,11 +38,18 @@ if [ "$INSIDE" = 0 ]; then
   "$DOCKER" build --platform linux/amd64 ${bargs[@]+"${bargs[@]}"} -t taoci-builder "$ROOT/build/x86"
   log "running the build (privileged: live-build needs to mount filesystems). Expect 40-120 minutes."
   # Source is mounted read-only and copied inside, so Windows/NTFS bind-mount quirks never touch the build.
-  # Named volumes keep the work tree and the crate registry between runs (docker volume rm taoci-work taoci-cargo to reset).
-  "$DOCKER" run --rm --privileged --platform linux/amd64 \
+  # Named volumes keep the work tree and the crate registry between runs. The work volume is per checkout: two
+  # checkouts sharing one wiped each other's tree and ISO mid-build (TAOCI_WORK_VOLUME picks a name; list them with
+  # docker volume ls -f name=taoci-work, remove one to reset). The crate caches are shared, cargo locks those itself.
+  VOL="${TAOCI_WORK_VOLUME:-taoci-work-$(printf %s "$ROOT" | cksum | cut -d' ' -f1)}"
+  if [ -n "$("$DOCKER" ps -q -f "name=^$VOL$")" ]; then
+    echo "a build of this checkout is already running (container $VOL); wait for it or: $DOCKER rm -f $VOL" >&2; exit 1
+  fi
+  log "work volume: $VOL"
+  "$DOCKER" run --rm --privileged --platform linux/amd64 --name "$VOL" \
     -v "$ROOT":/src:ro \
     -v "$OUT":/out \
-    -v taoci-work:/work \
+    -v "$VOL":/work \
     -v taoci-cargo-registry:/opt/cargo/registry -v taoci-cargo-git:/opt/cargo/git \
     ${TAOCI_KERNEL_DEBS:+-v "$TAOCI_KERNEL_DEBS":/kernel-debs:ro -e TAOCI_KERNEL_DEBS=/kernel-debs} \
     -e TAOCI_KERNEL="${TAOCI_KERNEL:-taoci}" \
