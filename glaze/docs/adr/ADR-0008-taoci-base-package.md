@@ -45,7 +45,7 @@ config file, so removing the package or overriding the file in `/etc` restores D
 - Desktop responsiveness: `earlyoom` kills the biggest process before the system thrashes; the journal is capped at
   300 MB / 1 month (`journald.conf.d/50-taoci.conf`); stuck services get 15 s at shutdown and logout instead of 90 s
   (`system.conf.d` and `user.conf.d`).
-- Plain-text logs only (26.12-2): journald keeps the current boot in RAM (`Storage=volatile`, 48 MB) and forwards
+- Plain-text logs only (26.12-3): journald keeps the current boot in RAM (`Storage=volatile`, 48 MB) and forwards
   everything to `rsyslog`, which writes `/var/log/syslog`, `auth.log`, `kern.log` and others, rotated by `logrotate`.
   No binary journal on disk, upgrading from an older release deletes the old one. `taoci logs [n]` shows them.
 - Wi-Fi privacy: NetworkManager uses a stable random MAC per network (`NetworkManager/conf.d/50-taoci-privacy.conf`).
@@ -56,7 +56,7 @@ config file, so removing the package or overriding the file in `/etc` restores D
   not wait for the network; missed `apt-daily` and `apt-daily-upgrade` runs wait 20 minutes after boot instead of
   firing at login. `fstrim.timer` is enabled for weekly SSD trim.
 - Smaller system: `dpkg.cfg.d/50-taoci-nodoc` stops info pages and package docs from being installed (copyright
-  files stay). Man pages are back from 26.12-2. The image hook `0210-taoci-nodoc` removes the docs installed before
+  files stay). Man pages are back from 26.12-3. The image hook `0210-taoci-nodoc` removes the docs installed before
   `taoci-base`. Translations are kept.
 - Firmware updates (`fwupd`, `taoci firmware`), package hints for unknown commands (`command-not-found`) and fast `locate` (`plocate`).
 - `taoci` command: `taoci info` (fastfetch with the Taoci logo), `taoci version`, `taoci update` (APT and Flatpak),
@@ -68,7 +68,7 @@ Verified in a Debian 13 arm64 container: install, `taoci` subcommands, the Flath
 settings, zram unit generation, the merged journald and stop-timeout config, `taoci doctor` and clean removal. Not yet verified: zram active at boot, and an unattended
 upgrade run, on a booted image.
 
-## Base system pass (26.12-2)
+## Base system pass (26.12-3)
 
 The image builds with `--apt-recommends false`, which quietly dropped things Debian only recommends. The ISO now
 lists them itself: `systemd-timesyncd` (there was no clock sync at all), `alsa-ucm-conf` and `alsa-topology-conf`
