@@ -2,7 +2,10 @@
 set -e
 if [ "$1" = configure ]; then
   mkdir -p /etc/taoci/generated /var/lib/taoci-privacy
-  chmod 700 /etc/taoci/generated /var/lib/taoci-privacy
+  # dnscrypt-proxy and sing-box run as their own users and must reach their files here. The folders can't be
+  # listed, and the files with server keys in them are 0600.
+  chmod 711 /etc/taoci/generated /var/lib/taoci-privacy
+  systemctl enable taoci-privacy-resolv.service >/dev/null 2>&1 || true
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
     sysctl --system >/dev/null 2>&1 || true

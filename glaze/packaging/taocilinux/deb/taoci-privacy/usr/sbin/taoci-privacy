@@ -332,7 +332,7 @@ def sing_box(conf, obs, have_rules):
                      + [{"type": "direct", "tag": "direct"}],
         "route": {"rules": rules, "rule_set": rule_sets, "final": final, "auto_detect_interface": True, "default_mark": MARK,
                   "default_domain_resolver": "cn"},
-        "experimental": {"cache_file": {"enabled": True, "path": "/var/lib/taoci-privacy/sing-box.db"}},
+        "experimental": {"cache_file": {"enabled": True, "path": "/var/lib/sing-box/sing-box.db"}},
     }
 
 
@@ -644,6 +644,8 @@ def main(argv):
     try:
         if cmd == "apply":
             apply()
+        elif cmd == "resolv":  # taoci-privacy-resolv.service, at boot
+            resolv(settings())
         elif cmd == "status":
             status()
         elif cmd == "set" and len(args) == 2:

@@ -1,0 +1,18 @@
+# The image build and the installer can leave /etc/resolv.conf empty, and with encrypted DNS NetworkManager is told
+# not to write it. A file that already names a server is left alone.
+[Unit]
+Description=Taoci: point the system at its DNS resolver
+DefaultDependencies=no
+After=local-fs.target
+Before=NetworkManager.service nss-lookup.target multi-user.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/usr/sbin/taoci-privacy
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecCondition=/bin/sh -c "! grep -qs ^nameserver /etc/resolv.conf"
+ExecStart=/usr/sbin/taoci-privacy resolv
+
+[Install]
+WantedBy=multi-user.target

@@ -1,10 +1,10 @@
 Package: taoci-privacy-full
-Version: 26.12-1
+Version: 26.12-2
 Section: net
 Priority: optional
 Architecture: all
 Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
-Depends: taoci-privacy-plus (= 26.12-1), firejail
+Depends: taoci-privacy-plus (= 26.12-2), firejail
 Description: Taoci privacy, everything
  Adds a strict kill switch (once on, nothing leaves the computer except through the proxy,
  even after a reboot) and runs Firefox and Thunderbird in a Firejail sandbox.
