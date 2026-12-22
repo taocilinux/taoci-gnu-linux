@@ -91,7 +91,7 @@ mkpkg "$D" ah "$V" all "python3 (>= 3.10), git" "AchillesHub command-line client
 " GitHub-CLI-style client and curses TUI for AchillesHub forges: browse
  repositories and language bars, clone, manage issues. Commands: ah,
  achhub. Configuration in ~/.config/achilleshub/cli.json; the default
- host is https://hub.mandrusia.tech." https://github.com/achillesorg/AchillesHub
+ host is https://hub.mandrusia.com." https://github.com/achillesorg/AchillesHub
 else echo "ah: no release tag yet, not built"; fi
 if ls /out/*.deb >/dev/null 2>&1; then ( cd /out && sha256sum -- *.deb > SHA256SUMS )
 else echo "nothing to build: neither project has a release tag"; : > /out/SHA256SUMS; fi   # empty set
