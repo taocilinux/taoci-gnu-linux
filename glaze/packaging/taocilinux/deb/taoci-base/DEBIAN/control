@@ -1,17 +1,18 @@
 Package: taoci-base
-Version: 26.12-2
+Version: 26.12-3
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Taoci GNU/Linux
-Depends: base-files, ca-certificates, curl, gpgv, taoci-tuning
+Depends: base-files, ca-certificates, curl, gpgv, taoci-tuning, rsyslog, logrotate
 Conflicts: kiln-base
 Replaces: kiln-base
-Recommends: mokutil, unattended-upgrades, flatpak, fastfetch, earlyoom, fwupd, command-not-found, plocate, rsyslog
+Recommends: mokutil, unattended-upgrades, flatpak, fastfetch, earlyoom, fwupd, command-not-found, plocate, systemd-timesyncd
 Description: Taoci GNU/Linux release identity and desktop defaults
  Records the Taoci distribution identity and selects the portal backends
  for the Glaze desktop. Points APT at the Taoci release (frozen Debian testing snapshot) and adds automatic security
  updates, the Flathub remote, early out-of-memory handling, a capped
- journal plus plain-text logs in /var/log, private Wi-Fi MAC addresses,
- daily Flatpak app updates, faster boot and shutdown, no man pages or
- docs, the Taoci APT repository and the taoci helper command.
+ journal kept in RAM with plain-text logs in /var/log, private Wi-Fi MAC addresses,
+ daily Flatpak app updates, faster boot and shutdown, no info pages or
+ package docs, Taoci login banners, the Taoci APT repository and the taoci
+ helper command.

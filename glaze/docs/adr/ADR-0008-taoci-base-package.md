@@ -45,8 +45,9 @@ config file, so removing the package or overriding the file in `/etc` restores D
 - Desktop responsiveness: `earlyoom` kills the biggest process before the system thrashes; the journal is capped at
   300 MB / 1 month (`journald.conf.d/50-taoci.conf`); stuck services get 15 s at shutdown and logout instead of 90 s
   (`system.conf.d` and `user.conf.d`).
-- Plain-text logs: `rsyslog` receives everything journald forwards (Debian's default `ForwardToSyslog=yes`) and
-  writes `/var/log/syslog`, `auth.log`, `kern.log` and others, rotated weekly for 4 weeks. `taoci logs [n]` shows them.
+- Plain-text logs only (26.12-3): journald keeps the current boot in RAM (`Storage=volatile`, 48 MB) and forwards
+  everything to `rsyslog`, which writes `/var/log/syslog`, `auth.log`, `kern.log` and others, rotated by `logrotate`.
+  No binary journal on disk, upgrading from an older release deletes the old one. `taoci logs [n]` shows them.
 - Wi-Fi privacy: NetworkManager uses a stable random MAC per network (`NetworkManager/conf.d/50-taoci-privacy.conf`).
   Scan-time randomisation stays off as in Debian, because some drivers break with it.
 - Daily Flatpak app updates: `taoci-flatpak-update.timer` (15 min after boot, then daily, randomised, idle I/O),
@@ -54,9 +55,9 @@ config file, so removing the package or overriding the file in `/etc` restores D
 - Faster boot: `NetworkManager-wait-online` is disabled (systemd preset and first-install postinst) so boot does
   not wait for the network; missed `apt-daily` and `apt-daily-upgrade` runs wait 20 minutes after boot instead of
   firing at login. `fstrim.timer` is enabled for weekly SSD trim.
-- Smaller system: `dpkg.cfg.d/50-taoci-nodoc` stops man pages, info pages and package docs from being installed
-  (copyright files stay). The image hook `0210-taoci-nodoc` removes the docs installed before `taoci-base`.
-  Translations are kept.
+- Smaller system: `dpkg.cfg.d/50-taoci-nodoc` stops info pages and package docs from being installed (copyright
+  files stay). Man pages are back from 26.12-3. The image hook `0210-taoci-nodoc` removes the docs installed before
+  `taoci-base`. Translations are kept.
 - Firmware updates (`fwupd`, `taoci firmware`), package hints for unknown commands (`command-not-found`) and fast `locate` (`plocate`).
 - `taoci` command: `taoci info` (fastfetch with the Taoci logo), `taoci version`, `taoci update` (APT and Flatpak),
   `taoci swap`, `taoci logs`, `taoci firmware`, `taoci clean` (unused packages, caches, old logs) and `taoci doctor` (disk, failed services, earlyoom,
@@ -66,3 +67,34 @@ The image also installs CUPS with `cups-browsed` for driverless (IPP Everywhere)
 Verified in a Debian 13 arm64 container: install, `taoci` subcommands, the Flathub remote, the APT periodic
 settings, zram unit generation, the merged journald and stop-timeout config, `taoci doctor` and clean removal. Not yet verified: zram active at boot, and an unattended
 upgrade run, on a booted image.
+
+## Base system pass (26.12-3)
+
+The image builds with `--apt-recommends false`, which quietly dropped things Debian only recommends. The ISO now
+lists them itself: `systemd-timesyncd` (there was no clock sync at all), `alsa-ucm-conf` and `alsa-topology-conf`
+(no speakers or mics on SOF laptops without them), `avahi-daemon` and `libnss-mdns` (CUPS found no printers),
+`logrotate` (`/var/log/syslog` was never rotated), plus `man-db`, `xdg-utils`, `fonts-noto-cjk`, `bolt`,
+`switcheroo-control` and `iio-sensor-proxy`. `openssh-server` is gone from the desktop image.
+
+`taoci-security-defaults` was in the tree but never on the ISO, so the nftables firewall and AppArmor never shipped.
+It is now a plain `DEBIAN/` package installed by the image like the others, it enables `nftables` and `apparmor` in
+the image chroot, and mDNS from the local network is open on both firewall profiles so printer discovery works on
+an untagged home network.
+
+Debian branding is replaced where users see it. `taoci-base` diverts base-files' `/etc/issue` and `/etc/issue.net`
+and ships Taoci ones, replaces Debian's `/etc/motd` text, adds `/etc/dpkg/origins/taoci` (parent Debian), and the
+os-release `VERSION` is just `26.12`. `taoci version` still says it is based on Debian, that stays factual.
+
+systemd stays Debian's build, it is already split into small packages and `resolved`, `homed`, `oomd`,
+`networkd` units are not installed or not enabled. Rebuilding it would make Taoci own every systemd security fix.
+Instead the units Taoci has no use for are off: `e2scrub_all.timer` and `e2scrub_reap.service` (ext4 on LVM only)
+and `man-db.timer` (dpkg triggers already rebuild the index).
+
+`taoci-tuning` 26.12-3 adds `zswap.enabled=0` (zram is the swap), `vm.max_map_count=1048576` for games,
+`kernel.split_lock_mitigate=0`, and blacklists the `iTCO_wdt` and `sp5100_tco` watchdog drivers. Btrfs mounts use
+`compress=zstd:1`, faster than the default level for about the same ratio on desktop data. `taoci-snapshot` keeps
+`/.snapshots` out of the plocate database.
+
+Tested in a Debian testing arm64 container: the four packages install, the diversions and banners are right and
+go away on purge, a `base-files` reinstall keeps the Taoci banners, journald reads the volatile config, both
+firewall profiles pass `nft -c`, the timers are disabled and `man` works. Not yet tested on a booted ISO.

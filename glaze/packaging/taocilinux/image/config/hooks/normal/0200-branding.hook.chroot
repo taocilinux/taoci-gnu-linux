@@ -4,8 +4,9 @@ set -e
 # The local Taoci debs in one call, so apt resolves their dependencies on each other (taoci-base needs
 # taoci-tuning) and on the archive: snapper and grub-btrfs (Taoci archive), zram and I/O scheduler defaults.
 d=/usr/share/taoci
-apt-get install -y --no-install-recommends $d/taoci-base.deb $d/taoci-tuning.deb $d/taoci-snapshot.deb $d/taoci-tools-helper.deb $d/taoci-privacy.deb
-rm $d/taoci-base.deb $d/taoci-tuning.deb $d/taoci-snapshot.deb $d/taoci-tools-helper.deb $d/taoci-privacy.deb
+debs="$d/taoci-base.deb $d/taoci-tuning.deb $d/taoci-snapshot.deb $d/taoci-tools-helper.deb $d/taoci-privacy.deb $d/taoci-security-defaults.deb"
+apt-get install -y --no-install-recommends $debs
+rm $debs
 echo taoci > /etc/hostname
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
 # Glaze: installed from the built tarball if present (see README: .deb packaging is a TODO)

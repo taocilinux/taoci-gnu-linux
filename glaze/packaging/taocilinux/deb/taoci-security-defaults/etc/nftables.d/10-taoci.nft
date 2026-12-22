@@ -7,10 +7,13 @@ table inet taoci {
     ct state established,related accept
     ct state invalid drop
     # ICMPv6 NDP/errors, ping rate-limited
-    meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
     ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
     icmp type echo-request limit rate 5/second accept
     icmpv6 type echo-request limit rate 5/second accept
+    # mDNS from the local network on every profile: printer discovery and .local names (avahi)
+    ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } udp dport 5353 accept
+    ip6 saddr { fe80::/10, fc00::/7 } udp dport 5353 accept
     # DHCP client replies
     udp sport 67 udp dport 68 accept
     udp sport 547 udp dport 546 accept

@@ -22,6 +22,14 @@ case "$1" in
             /usr/lib/taoci/release-sources || echo "taoci-base: could not disable the Debian archive entries; see /usr/lib/taoci/release-sources" >&2
         fi
         if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+        # 26.12-3: the journal lives in RAM (journald.conf.d/50-taoci.conf), rsyslog keeps the text logs.
+        # Drop the binary journals an older install wrote, and the timers Taoci has no use for.
+        if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.12-3; then
+            systemctl enable rsyslog.service >/dev/null 2>&1 || true
+            if [ -d /run/systemd/system ]; then systemctl restart systemd-journald.service >/dev/null 2>&1 || true; fi
+            if [ -d /var/log/journal ]; then find /var/log/journal -mindepth 1 -delete 2>/dev/null || true; fi
+            systemctl disable e2scrub_all.timer e2scrub_reap.service man-db.timer >/dev/null 2>&1 || true
+        fi
         # enable on first install only, so an admin's "systemctl disable" survives upgrades
         if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.11-14; then
             systemctl enable taoci-kernel-default.service >/dev/null 2>&1 || true

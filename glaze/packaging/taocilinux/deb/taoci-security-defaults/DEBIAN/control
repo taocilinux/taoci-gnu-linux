@@ -1,14 +1,10 @@
-Source: taoci-security-defaults
+Package: taoci-security-defaults
+Version: 26.12-1
 Section: admin
 Priority: optional
-Maintainer: Taoci maintainers <packages@taoci.invalid>
-Build-Depends: debhelper-compat (= 13)
-Standards-Version: 4.7.0
-Rules-Requires-Root: no
-
-Package: taoci-security-defaults
 Architecture: all
-Depends: ${misc:Depends}, nftables, apparmor, apparmor-profiles, apparmor-utils, unattended-upgrades, network-manager
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: nftables, apparmor, apparmor-profiles, apparmor-utils, unattended-upgrades, network-manager
 Recommends: apparmor-profiles-extra
 Conflicts: ufw, firewalld
 Description: Taoci GNU/Linux security defaults

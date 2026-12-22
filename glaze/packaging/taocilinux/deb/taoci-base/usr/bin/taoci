@@ -97,7 +97,6 @@ case "${1:-help}" in
   clean)
     sudo apt-get -y autoremove --purge && sudo apt-get clean
     command -v flatpak >/dev/null && flatpak uninstall -y --unused --noninteractive || true
-    sudo journalctl --vacuum-time=2weeks 2>/dev/null || true
     echo "free on /: $(df -h / | awk 'NR==2{print $4}')" ;;
   doctor)
     ok() { printf '  \033[32mok\033[0m    %s\n' "$1"; }
