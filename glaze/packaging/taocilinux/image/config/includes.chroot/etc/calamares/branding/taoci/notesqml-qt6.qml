@@ -7,6 +7,7 @@ Page {
     id: notes
     width: parent.width
     height: parent.height
+    background: Rectangle { color: "#F5F2EA" }
     readonly property color ink: "#2B2926"
     readonly property color accent: "#D33A26"
 
@@ -17,15 +18,18 @@ Page {
 
         Text {
             text: "If this computer uses Secure Boot"
-            color: notes.accent
-            font.pointSize: 18
-            font.bold: true
+            color: notes.ink
+            font.family: "Inter"
+            font.pixelSize: 26
+            font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: notes.ink
-            font.pointSize: 11
+            font.family: "Inter"
+            font.pixelSize: 15
+            lineHeight: 1.3
             text: "Taoci's kernel is signed with the Taoci key, which your computer's firmware does not know yet. " +
                   "The installer asks the firmware to trust it. At the first restart a blue screen titled " +
                   "\"Perform MOK management\" appears:"
@@ -34,7 +38,9 @@ Page {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: notes.ink
-            font.pointSize: 11
+            font.family: "Inter"
+            font.pixelSize: 15
+            lineHeight: 1.3
             textFormat: Text.RichText
             text: "1. Choose <b>Enroll MOK</b>, then <b>Continue</b>, then <b>Yes</b>.<br>" +
                   "2. Type the password <b><font color=\"#D33A26\">taoci</font></b> (it is not shown while you type).<br>" +
@@ -44,7 +50,9 @@ Page {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: notes.ink
-            font.pointSize: 11
+            font.family: "Inter"
+            font.pixelSize: 15
+            lineHeight: 1.3
             text: "If you miss that screen, nothing is lost: Taoci also installs the stock kernel signed for Secure Boot (Debian), " +
                   "and it starts by default until the key is enrolled. Run \"sudo taoci kernel enroll\" and restart " +
                   "to see the blue screen again; once the key is enrolled, the Taoci kernel becomes the default."
@@ -53,7 +61,8 @@ Page {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: "#6B655C"
-            font.pointSize: 10
+            font.family: "Inter"
+            font.pixelSize: 14
             text: "Without Secure Boot there is nothing to do: the Taoci kernel starts directly."
         }
         Item { Layout.fillHeight: true }

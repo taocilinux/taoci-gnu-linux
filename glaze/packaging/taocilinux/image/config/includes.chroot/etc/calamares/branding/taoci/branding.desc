@@ -7,7 +7,7 @@ welcomeExpandingLogo: false
 windowExpanding: normal
 windowSize: 960px,640px
 windowPlacement: center
-sidebar: widget
+sidebar: qml,left
 navigation: widget
 
 strings:
