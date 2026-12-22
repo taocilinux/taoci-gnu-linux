@@ -68,7 +68,7 @@ cat > "$INC/usr/local/share/wayland-sessions/glaze.desktop" <<'EOF'
 Type=Application
 Name=Glaze
 Comment=Glaze Desktop
-Exec=/usr/local/bin/glaze-session run
+Exec=/usr/lib/taoci/glaze-login-session
 TryExec=/usr/local/bin/glaze-session
 DesktopNames=Glaze
 EOF

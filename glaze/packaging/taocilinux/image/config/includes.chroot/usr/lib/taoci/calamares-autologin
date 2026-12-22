@@ -1,13 +1,15 @@
 #!/bin/sh
-# Taoci GNU/Linux: tty1 autologin for the installed user (Calamares contextualprocess, only when the
-# "log in automatically" box was ticked). Same mechanism as the live session, so Glaze starts by itself.
+# Taoci GNU/Linux: automatic login for the installed user (Calamares contextualprocess, only when the
+# "log in automatically" box was ticked). Runs after calamares-finalize has set up LightDM; desktop-install moves it
+# to another login screen if the chosen desktop brings one.
 set -eu
 NEW_USER="${1:?usage: calamares-autologin <user>}"
 getent passwd "$NEW_USER" >/dev/null || { echo "calamares-autologin: no user $NEW_USER" >&2; exit 1; }
-install -d /etc/systemd/system/getty@tty1.service.d
-cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<CONF
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin $NEW_USER --noclear %I \$TERM
+install -d /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/60-taoci-autologin.conf <<CONF
+[Seat:*]
+autologin-user=$NEW_USER
+autologin-user-timeout=0
+autologin-session=glaze
 CONF
-echo "calamares-autologin: tty1 autologin for $NEW_USER"
+echo "calamares-autologin: automatic login for $NEW_USER"

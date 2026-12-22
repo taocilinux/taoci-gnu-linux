@@ -74,6 +74,9 @@ xwayland
 # --- native X11 session ---
 xserver-xorg
 xserver-xorg-input-libinput
+# login screen of the installed system (off in the live session, hook 0400)
+lightdm
+lightdm-gtk-greeter
 xinit
 xauth
 xterm

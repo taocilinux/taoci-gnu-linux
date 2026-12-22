@@ -28,7 +28,7 @@ grep -q "127.0.1.1" /etc/hosts 2>/dev/null || printf '127.0.1.1\t%s\n' "$(cat /e
 
 # 4. The taoci-base package owns os-release, /etc/issue, /etc/issue.net and the motd: nothing to set here.
 
-# 5. The new user: sudo, and the Glaze session on tty1 login (skel .bash_profile execs glaze-session).
+# 5. The new user: sudo, and the files that start Glaze.
 if [ -n "$NEW_USER" ] && getent passwd "$NEW_USER" >/dev/null 2>&1; then
   usermod -aG sudo "$NEW_USER"
   home="$(getent passwd "$NEW_USER" | cut -d: -f6)"
@@ -40,13 +40,16 @@ if [ -n "$NEW_USER" ] && getent passwd "$NEW_USER" >/dev/null 2>&1; then
       install -m 0644 -o "$NEW_USER" -g "$group" "/etc/skel/$f" "$home/$f"
     fi
   done
-  # The Glaze session is the default login: skel .bash_profile execs glaze-session on tty1 (compositor choice
-  # as in the live image: taoci.session= on the kernel cmdline, else ~/.config/glaze/session-backend).
+  # The compositor choice is the same as in the live image (/usr/lib/taoci/glaze-login-session): taoci.session= on
+  # the kernel cmdline, else ~/.config/glaze/session-backend.
   [ -x /usr/local/bin/glaze-session ] || log "warning: /usr/local/bin/glaze-session missing in the installed system"
-  log "user $NEW_USER: sudo, Glaze session on tty1"
+  log "user $NEW_USER: sudo, Glaze session"
 else
   log "warning: new user '$NEW_USER' not found; skipped sudo and session setup"
 fi
+
+# The login screen. Without it the computer still starts, with a text login on tty1 that opens Glaze.
+/usr/lib/taoci/login-screen lightdm || log "warning: no login screen, Glaze starts from the text login on tty1"
 
 # 6. Initramfs: the keyfile for an encrypted root must not be world-readable.
 install -d /etc/initramfs-tools/conf.d
