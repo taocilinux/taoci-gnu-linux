@@ -34,14 +34,23 @@ if python3 -c 'import yaml' 2>/dev/null; then
   done
 fi
 
+# One installer in the Start menu: ours, which checks the machine first and starts Calamares the right way.
+echo "NoDisplay=true" >> /usr/share/applications/calamares.desktop
+
 # Live-only hint + desktop shortcut for every user session (the unit itself checks /run/live/medium).
 systemctl --global enable taoci-live-hint.service
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
 
 # Dry parse: calamares -d loads settings, branding and every module config, then waits in its event loop.
-# Kill it after 25 s and fail only on load errors (no display is needed with the offscreen platform).
+# Kill it after 25 s (exit 124) and fail on load errors or a crash (no display is needed with the offscreen platform).
 log=/tmp/calamares-dry.log
-QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR=/tmp timeout 25 calamares -d -D6 >"$log" 2>&1 || true
+rc=0
+QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR=/tmp timeout 25 calamares -d -D6 >"$log" 2>&1 || rc=$?
+if [ "$rc" -gt 124 ]; then
+  tail -n 20 "$log"
+  echo "0400-calamares: calamares crashed at start (exit $rc)" >&2
+  exit 1
+fi
 if grep -E "Failed to load|could not be loaded|Bad config|Missing module|Branding.*(not found|invalid)|ERROR" "$log"; then
   echo "0400-calamares: calamares -d reported problems (see above)" >&2
   exit 1
