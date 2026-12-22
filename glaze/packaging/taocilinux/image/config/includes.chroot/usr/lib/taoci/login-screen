@@ -1,0 +1,37 @@
+#!/bin/sh
+# Taoci GNU/Linux: make one login screen the active one.
+# Usage: login-screen <lightdm|sddm|gdm3>
+# The image ships LightDM switched off (the live session logs in on tty1). The installer turns it on for Glaze, and
+# desktop-install switches to SDDM or GDM when the chosen desktop brings its own.
+set -eu
+DM="${1:?usage: login-screen <lightdm|sddm|gdm3>}"
+case "$DM" in
+  lightdm) BIN=/usr/sbin/lightdm ;;
+  sddm)    BIN=/usr/bin/sddm ;;
+  gdm3)    BIN=/usr/sbin/gdm3 ;;
+  *) echo "login-screen: unknown login screen '$DM'" >&2; exit 2 ;;
+esac
+[ -x "$BIN" ] || { echo "login-screen: $BIN is not installed" >&2; exit 1; }
+UNIT="/usr/lib/systemd/system/$DM.service"
+[ -e "$UNIT" ] || { echo "login-screen: $UNIT is missing" >&2; exit 1; }
+
+# Debian's units only start when this file names them, and installing a second login screen keeps the first one here.
+echo "$BIN" > /etc/X11/default-display-manager
+ln -sfn "$UNIT" /etc/systemd/system/display-manager.service
+systemctl set-default graphical.target
+
+if [ "$DM" = lightdm ]; then
+  install -d /etc/lightdm/lightdm.conf.d
+  # Glaze's session file is in /usr/local, which LightDM does not search by default
+  cat > /etc/lightdm/lightdm.conf.d/50-taoci.conf <<'CONF'
+[LightDM]
+sessions-directory=/usr/share/lightdm/sessions:/usr/share/xsessions:/usr/share/wayland-sessions:/usr/local/share/wayland-sessions
+
+[Seat:*]
+greeter-session=lightdm-gtk-greeter
+greeter-hide-users=false
+user-session=glaze
+CONF
+  /usr/libexec/glaze/glaze-login-theme gtk glaze || echo "login-screen: the Glaze look was not applied" >&2
+fi
+echo "login-screen: $DM"

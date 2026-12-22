@@ -10,7 +10,7 @@ if ! command -v calamares >/dev/null 2>&1; then
 fi
 [ -f "$CAL/settings.conf" ] || { echo "0400-calamares: $CAL/settings.conf missing" >&2; exit 1; }
 
-chmod 0755 /usr/bin/taoci-install /usr/lib/taoci/calamares-finalize /usr/lib/taoci/calamares-autologin /usr/lib/taoci/desktop-install /usr/lib/taoci/desktop-failed-notice /usr/lib/taoci/taoci-live-hint
+chmod 0755 /usr/bin/taoci-install /usr/lib/taoci/calamares-finalize /usr/lib/taoci/calamares-autologin /usr/lib/taoci/login-screen /usr/lib/taoci/glaze-login-session /usr/lib/taoci/desktop-install /usr/lib/taoci/desktop-failed-notice /usr/lib/taoci/taoci-live-hint
 
 # Module directory of this architecture's calamares build (Debian: /usr/lib/<triplet>/calamares/modules).
 MODDIR="$(dirname "$(dpkg -L calamares | grep -m1 '/calamares/modules/welcome/module.desc$')")"
@@ -36,6 +36,12 @@ fi
 
 # One installer in the Start menu: ours, which checks the machine first and starts Calamares the right way.
 echo "NoDisplay=true" >> /usr/share/applications/calamares.desktop
+
+# LightDM is for the installed system (login-screen turns it on). The live session logs in on tty1, and skel's
+# .bash_profile starts Glaze only when there is no display manager.
+[ -x /usr/sbin/lightdm ] || { echo "0400-calamares: lightdm is not installed (package-lists/taoci.list.chroot)" >&2; exit 1; }
+systemctl disable lightdm.service || true
+rm -f /etc/systemd/system/display-manager.service
 
 # Live-only hint + desktop shortcut for every user session (the unit itself checks /run/live/medium).
 systemctl --global enable taoci-live-hint.service

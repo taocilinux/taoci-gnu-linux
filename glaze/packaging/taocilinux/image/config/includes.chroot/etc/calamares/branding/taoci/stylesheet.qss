@@ -15,6 +15,11 @@ QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget, QTabWidget,
 #viewManagerStack {
     padding: 10px 20px 0 20px;
 }
+/* The step list. Calamares makes it 100px wide on small screens, which cuts off the step names. */
+#mainApp > QQuickWidget {
+    min-width: 190px;
+    max-width: 190px;
+}
 QLabel, QCheckBox, QRadioButton, QToolButton, #partitionBarView, #partitionLabel {
     background-color: transparent;
     border: none;

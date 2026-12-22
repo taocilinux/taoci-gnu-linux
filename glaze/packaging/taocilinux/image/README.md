@@ -57,13 +57,13 @@ The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 o
   swap file), `unpackfs` copies `/run/live/medium/live/filesystem.squashfs`, `users` creates the chosen user (in `sudo`; root stays locked;
   hostname `taoci`), `packages` removes live-boot/live-config/live-tools and calamares from the copy, `shellprocess@taoci`
   (`/usr/lib/taoci/calamares-finalize`) removes the live tty1 autologin drop-in, the live user `glaze` and the installer files, keeps Taoci in
-  `os-release`/`issue` and gives the new user the Glaze session (`~/.bash_profile` from `/etc/skel` starts `glaze-session` on tty1).
-  The "log in automatically" box writes a tty1 autologin drop-in for the new user (`contextualprocess` + `calamares-autologin`).
-  No display manager for Glaze: the `displaymanager` module is left out on purpose. Then initramfs, `grubcfg`, `bootloader` (GRUB EFI, id `taoci`,
+  `os-release`/`issue` and gives the new user the Glaze session. `/usr/lib/taoci/login-screen` then turns on LightDM with the Glaze look, it is in the image but switched off
+  because the live session logs in on tty1. The "log in automatically" box writes LightDM's automatic login (`contextualprocess` +
+  `calamares-autologin`). If LightDM is missing, a text login on tty1 still starts Glaze. Then initramfs, `grubcfg`, `bootloader` (GRUB EFI, id `taoci`,
   plus the removable-media fallback `BOOTAA64.EFI`/`BOOTX64.EFI`; amd64 BIOS installs use grub-pc).
 - Other desktops: with internet, the Desktop page (`packagechooser@desktop`) also offers KDE Plasma, GNOME, Xfce, Cinnamon, MATE and LXQt.
-  `shellprocess@taoci-desktop` runs `/usr/lib/taoci/desktop-install`, which downloads everything before it installs anything and sets up SDDM,
-  GDM or LightDM, including the automatic login. Glaze stays as a session on the login screen. If the download fails the install still
+  `shellprocess@taoci-desktop` runs `/usr/lib/taoci/desktop-install`, which downloads everything before it installs anything and switches to SDDM
+  or GDM if that desktop uses one, including the automatic login. Glaze stays as a session on the login screen. If the download fails the install still
   finishes with Glaze, and a notification at login gives the command to try again. Offline, `taoci-install` hides the page.
 - Launch: `taoci-install.desktop` (Start menu, System; and a desktop icon in the live session) runs `/usr/bin/taoci-install`, which starts
   Calamares as root on the current Wayland display (`sudo -n` for the live user, else `pkexec`) and hides the live `/etc/fstab` meanwhile.

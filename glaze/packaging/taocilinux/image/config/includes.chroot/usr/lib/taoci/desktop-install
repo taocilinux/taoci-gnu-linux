@@ -50,10 +50,8 @@ if ! apt_get install $PKGS; then
 fi
 apt-get clean
 
-# Start the login screen instead of Glaze on tty1 (skel .bash_profile checks for display-manager.service).
-systemctl enable "$DM.service" >>"$LOG" 2>&1
-systemctl set-default graphical.target >>"$LOG" 2>&1
-[ -e /etc/systemd/system/display-manager.service ] || ln -s "/usr/lib/systemd/system/$DM.service" /etc/systemd/system/display-manager.service
+# Glaze already has LightDM. Switch to the desktop's own login screen if it brings one.
+/usr/lib/taoci/login-screen "$DM" >>"$LOG" 2>&1 || fail "its login screen could not be set up"
 
 # The new desktop is the first session offered; the login screens remember a later choice.
 if [ -n "$NEW_USER" ]; then
@@ -71,20 +69,19 @@ case "$DM" in
     printf '[Last]\nSession=%s\n%s\n' "$sfile" "${NEW_USER:+User=$NEW_USER}" > /var/lib/sddm/state.conf
     chown sddm:sddm /var/lib/sddm/state.conf ;;
   lightdm)
-    install -d /etc/lightdm/lightdm.conf.d
-    # Glaze's Wayland session file is in /usr/local, which lightdm does not search by default
-    printf '[LightDM]\nsessions-directory=/usr/share/lightdm/sessions:/usr/share/xsessions:/usr/share/wayland-sessions:/usr/local/share/wayland-sessions\n[Seat:*]\nuser-session=%s\n' "$SESSION" > /etc/lightdm/lightdm.conf.d/50-taoci.conf ;;
+    sed -i "s/^user-session=.*/user-session=$SESSION/" /etc/lightdm/lightdm.conf.d/50-taoci.conf ;;
 esac
 
-# "Log in automatically" was ticked: move the tty1 autologin over to the login screen.
-AUTO=/etc/systemd/system/getty@tty1.service.d/autologin.conf
+# "Log in automatically" was ticked: point it at the new desktop, on the login screen that is now in use.
+AUTO=/etc/lightdm/lightdm.conf.d/60-taoci-autologin.conf
 if [ -n "$NEW_USER" ] && [ -e "$AUTO" ]; then
-  rm -f "$AUTO"; rmdir "${AUTO%/*}" 2>/dev/null
   case "$DM" in
     sddm) install -d /etc/sddm.conf.d
-          printf '[Autologin]\nUser=%s\nSession=%s\n' "$NEW_USER" "$SESSION" > /etc/sddm.conf.d/50-taoci-autologin.conf ;;
-    gdm3) sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$NEW_USER" /etc/gdm3/daemon.conf ;;
-    lightdm) printf 'autologin-user=%s\nautologin-session=%s\n' "$NEW_USER" "$SESSION" >> /etc/lightdm/lightdm.conf.d/50-taoci.conf ;;
+          printf '[Autologin]\nUser=%s\nSession=%s\n' "$NEW_USER" "$SESSION" > /etc/sddm.conf.d/50-taoci-autologin.conf
+          rm -f "$AUTO" ;;
+    gdm3) sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$NEW_USER" /etc/gdm3/daemon.conf
+          rm -f "$AUTO" ;;
+    lightdm) sed -i "s/^autologin-session=.*/autologin-session=$SESSION/" "$AUTO" ;;
   esac
 fi
 
