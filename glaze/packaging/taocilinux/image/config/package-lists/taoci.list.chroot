@@ -27,6 +27,8 @@ upower
 power-profiles-daemon
 brightnessctl
 playerctl
+# --- language: without locales the installer cannot generate the language you pick ---
+locales
 # --- desktop plumbing ---
 xdg-desktop-portal
 xdg-desktop-portal-gtk
