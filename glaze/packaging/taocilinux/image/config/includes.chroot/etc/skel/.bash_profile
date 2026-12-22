@@ -4,7 +4,9 @@
 [ -f ~/.bashrc ] && . ~/.bashrc
 export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 
-if [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
+# With a display manager (another desktop picked in the installer) the login screen starts the session, and it
+# may read this file on tty1 itself.
+if [ ! -e /etc/systemd/system/display-manager.service ] && [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ] && [ "$(tty)" = /dev/tty1 ]; then
     export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
     # virtio-gpu without virgl: software cursors are more reliable.
     export WLR_NO_HARDWARE_CURSORS=1

@@ -1,0 +1,11 @@
+[Unit]
+Description=Taoci: the desktop picked in the installer is missing
+ConditionPathExists=/var/lib/taoci/desktop-install-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/taoci/desktop-failed-notice
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target
