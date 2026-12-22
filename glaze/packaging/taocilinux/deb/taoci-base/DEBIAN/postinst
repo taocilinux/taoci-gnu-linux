@@ -7,6 +7,11 @@ case "$1" in
         if [ ! -e /etc/os-release ] && [ ! -L /etc/os-release ] && [ -z "$(dpkg-divert --listpackage /etc/os-release)" ]; then
             ln -s ../usr/lib/os-release /etc/os-release
         fi
+        # Message of the day: base-files copies Debian's to /etc/motd only when it is missing, so replace it
+        # while it is still missing or Debian's untouched text; an admin's own motd stays.
+        if [ ! -e /etc/motd ] || cmp -s /etc/motd /usr/share/base-files/motd 2>/dev/null; then
+            cp /usr/share/taoci/motd /etc/motd
+        fi
         # taoci-logo (os-release LOGO=) in the hicolor theme
         if command -v gtk-update-icon-cache >/dev/null && [ -f /usr/share/icons/hicolor/index.theme ]; then
             gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
