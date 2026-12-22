@@ -39,11 +39,7 @@ pub fn invoke(action: SessionAction, env: &SessionEnv) -> Result<(), PowerError>
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|mut child| {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        })
+        .map(|_child| ())
         .map_err(|e| PowerError::Spawn(e.to_string()))
 }
 

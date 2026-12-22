@@ -204,7 +204,7 @@ pub fn build(app: &App) -> gtk::Widget {
         &format!(
             "{}; each package keeps its own licence (/usr/share/doc/*/copyright).",
             if brand.is_taoci {
-                "Taoci GNU/Linux, based on Debian testing (forky)"
+                "Debian 13 (trixie)"
             } else {
                 info.os_name.as_str()
             }

@@ -31,7 +31,7 @@ pub struct PageBuilder {
 
 impl PageBuilder {
     pub fn new(app: &App, page: Page) -> PageBuilder {
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
         content.add_css_class("fs-page");
         let t = gtk::Label::new(Some(page.title()));
         t.add_css_class("fs-page-title");
@@ -43,13 +43,15 @@ impl PageBuilder {
         clamp.set_hexpand(true);
         clamp.append(&content);
         let scroller = gtk::ScrolledWindow::new();
-        scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        // Let the window narrow before the sidebar switches to icons.
+        // Oversized controls remain reachable even on very small outputs.
+        scroller.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
         let viewport = gtk::Viewport::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         viewport.set_scroll_to_focus(true);
         viewport.set_child(Some(&clamp));
         scroller.set_child(Some(&viewport));
         // Centre a column of at most 880 px: the horizontal adjustment's
-        // page size is the scroller's width (also with policy Never).
+        // page size is the scroller's width.
         {
             let c = clamp.clone();
             scroller.hadjustment().connect_page_size_notify(move |adj| {
@@ -202,6 +204,8 @@ pub fn row(app: &App, id: &'static str, sub: Option<&str>, control: &impl IsA<gt
     tl.append(&title);
     if e.as_ref()
         .is_some_and(|entry| entry.effect == Effect::Pending)
+        && !(matches!(id, "windows.default_layout" | "windows.workspace_layouts")
+            && super::pages::windows::compositor_socket().is_some())
     {
         let b = gtk::Label::new(Some("saved only"));
         b.add_css_class("fs-badge");
@@ -344,7 +348,23 @@ pub fn choice<F>(
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
+    styled_choice(app, id, labels, selected, sub, on, |_, _| {})
+}
+
+pub fn styled_choice<F>(
+    app: &App,
+    id: &'static str,
+    labels: &[&str],
+    selected: usize,
+    sub: Option<&str>,
+    on: F,
+    style: impl FnOnce(&gtk::Box, &[gtk::ToggleButton]),
+) -> Row
+where
+    F: Fn(&App, usize) -> Result<(), String> + 'static,
+{
     let (bx, btns) = segmented(labels, selected);
+    style(&bx, &btns);
     let r = row(app, id, sub, &bx);
     if let Some(selected) = btns.get(selected) {
         app.register(id, &r.root, selected);
