@@ -19,6 +19,18 @@ elif sudo -n true 2>/dev/null; then
 else
   run() { pkexec "$@"; }
 fi
+# Other desktops are downloaded, so the Desktop page needs the Taoci archive. settings.conf.online is the shipped
+# file; each start writes settings.conf from it, so connecting and reopening the installer brings the page back.
+conf=/etc/calamares/settings.conf
+if [ -d /run/live/medium ] && [ -f "$conf" ]; then
+  [ -f "$conf.online" ] || run cp "$conf" "$conf.online"
+  if curl -fsS --max-time 8 -o /dev/null https://repo.taocilinux.org/taoci/taoci-archive-keyring.gpg; then
+    run cp "$conf.online" "$conf"
+  else
+    echo "taoci-install: offline, the Desktop page is hidden" >&2
+    run sed -i -e '/^  - packagechooser@desktop$/d' -e '/^  - shellprocess@taoci-desktop$/d' "$conf"
+  fi
+fi
 # The live /etc/fstab (overlay root) confuses the partitioner: hide it while Calamares runs (as Debian does).
 moved=0
 if [ -d /run/live/medium ] && [ -f /etc/fstab ]; then

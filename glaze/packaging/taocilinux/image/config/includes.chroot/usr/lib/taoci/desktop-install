@@ -1,0 +1,96 @@
+#!/bin/sh
+# Taoci GNU/Linux: add another desktop next to Glaze, with its login screen.
+# Usage: desktop-install <glaze|kde|gnome|xfce|cinnamon|mate|lxqt> [user]
+# The installer runs it chrooted in the target (shellprocess@taoci-desktop). It stays on the installed system, so a
+# failed download can be repeated there as root. In the installer it always exits 0, a problem here must not stop
+# the steps that make the disk boot; the marker below makes the first login say so.
+set -u
+DE="${1:-glaze}"
+NEW_USER="${2:-}"
+LOG=/var/log/taoci-desktop-install.log
+FAILED=/var/lib/taoci/desktop-install-failed
+export DEBIAN_FRONTEND=noninteractive
+
+# packages, login screen, session file (without .desktop)
+case "$DE" in
+  glaze)    echo "desktop-install: Glaze only, nothing to do"; exit 0 ;;
+  kde)      NAME="KDE Plasma" DM=sddm    SESSION=plasma    PKGS="kde-plasma-desktop sddm" ;;
+  gnome)    NAME="GNOME"      DM=gdm3    SESSION=gnome     PKGS="gnome-core gdm3" ;;
+  xfce)     NAME="Xfce"       DM=lightdm SESSION=xfce      PKGS="xfce4 xfce4-terminal lightdm lightdm-gtk-greeter" ;;
+  cinnamon) NAME="Cinnamon"   DM=lightdm SESSION=cinnamon  PKGS="cinnamon-core lightdm lightdm-gtk-greeter" ;;
+  mate)     NAME="MATE"       DM=lightdm SESSION=mate      PKGS="mate-desktop-environment-core lightdm lightdm-gtk-greeter" ;;
+  lxqt)     NAME="LXQt"       DM=sddm    SESSION=lxqt      PKGS="lxqt-core sddm" ;;
+  *) echo "desktop-install: unknown desktop '$DE'" >&2; exit 0 ;;
+esac
+
+log() { echo "desktop-install: $*" | tee -a "$LOG"; }
+# --no-remove: never trade part of the installed system for the new desktop
+apt_get() {
+  apt-get -y --no-remove -o APT::Install-Recommends=true -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" >>"$LOG" 2>&1
+}
+fail() {
+  log "$NAME was not installed: $*"
+  mkdir -p "${FAILED%/*}"
+  printf '%s\n%s\n%s\n' "$DE" "$NEW_USER" "$NAME" > "$FAILED"
+  systemctl --global enable taoci-desktop-failed.service >>"$LOG" 2>&1
+  exit 0
+}
+
+log "$NAME: $PKGS"
+apt_get update || fail "the package lists could not be downloaded"
+# download everything first, so a dropped connection leaves nothing half installed
+# shellcheck disable=SC2086
+apt_get --download-only install $PKGS || fail "the download did not finish"
+# shellcheck disable=SC2086
+if ! apt_get install $PKGS; then
+  dpkg --configure -a >>"$LOG" 2>&1
+  apt_get -f install
+  fail "a package did not install"
+fi
+apt-get clean
+
+# Start the login screen instead of Glaze on tty1 (skel .bash_profile checks for display-manager.service).
+systemctl enable "$DM.service" >>"$LOG" 2>&1
+systemctl set-default graphical.target >>"$LOG" 2>&1
+[ -e /etc/systemd/system/display-manager.service ] || ln -s "/usr/lib/systemd/system/$DM.service" /etc/systemd/system/display-manager.service
+
+# The new desktop is the first session offered; the login screens remember a later choice.
+if [ -n "$NEW_USER" ]; then
+  mkdir -p /var/lib/AccountsService/users
+  printf '[User]\nSession=%s\nXSession=%s\nSystemAccount=false\n' "$SESSION" "$SESSION" > "/var/lib/AccountsService/users/$NEW_USER"
+fi
+sfile=""
+for d in wayland-sessions xsessions; do
+  [ -e "/usr/share/$d/$SESSION.desktop" ] && { sfile="/usr/share/$d/$SESSION.desktop"; break; }
+done
+[ -n "$sfile" ] || log "warning: no session file $SESSION.desktop"
+case "$DM" in
+  sddm)
+    install -d -o sddm -g sddm /var/lib/sddm
+    printf '[Last]\nSession=%s\n%s\n' "$sfile" "${NEW_USER:+User=$NEW_USER}" > /var/lib/sddm/state.conf
+    chown sddm:sddm /var/lib/sddm/state.conf ;;
+  lightdm)
+    install -d /etc/lightdm/lightdm.conf.d
+    # Glaze's Wayland session file is in /usr/local, which lightdm does not search by default
+    printf '[LightDM]\nsessions-directory=/usr/share/lightdm/sessions:/usr/share/xsessions:/usr/share/wayland-sessions:/usr/local/share/wayland-sessions\n[Seat:*]\nuser-session=%s\n' "$SESSION" > /etc/lightdm/lightdm.conf.d/50-taoci.conf ;;
+esac
+
+# "Log in automatically" was ticked: move the tty1 autologin over to the login screen.
+AUTO=/etc/systemd/system/getty@tty1.service.d/autologin.conf
+if [ -n "$NEW_USER" ] && [ -e "$AUTO" ]; then
+  rm -f "$AUTO"; rmdir "${AUTO%/*}" 2>/dev/null
+  case "$DM" in
+    sddm) install -d /etc/sddm.conf.d
+          printf '[Autologin]\nUser=%s\nSession=%s\n' "$NEW_USER" "$SESSION" > /etc/sddm.conf.d/50-taoci-autologin.conf ;;
+    gdm3) sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$NEW_USER" /etc/gdm3/daemon.conf ;;
+    lightdm) printf 'autologin-user=%s\nautologin-session=%s\n' "$NEW_USER" "$SESSION" >> /etc/lightdm/lightdm.conf.d/50-taoci.conf ;;
+  esac
+fi
+
+if [ -e "$FAILED" ]; then
+  rm -f "$FAILED"
+  systemctl --global disable taoci-desktop-failed.service >>"$LOG" 2>&1
+fi
+log "$NAME installed, login screen $DM"
+exit 0

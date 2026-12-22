@@ -1,0 +1,19 @@
+#!/bin/sh
+# Tell the user once per login that the desktop picked in the installer is missing and how to get it.
+set -u
+F=/var/lib/taoci/desktop-install-failed
+[ -r "$F" ] || exit 0
+de="$(sed -n 1p "$F")"; user="$(sed -n 2p "$F")"; name="$(sed -n 3p "$F")"
+i=0
+while [ "$i" -lt 60 ]; do
+  if gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.NameHasOwner org.freedesktop.Notifications 2>/dev/null | grep -q true; then
+    sleep 3
+    gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+      --method org.freedesktop.Notifications.Notify "Taoci GNU/Linux" 0 "taoci-logo" "$name was not installed" \
+      "The download failed, so you are in Glaze. Connect to the internet and run in a terminal: sudo /usr/lib/taoci/desktop-install $de $user" \
+      "[]" "{}" 0 >/dev/null 2>&1
+    exit 0
+  fi
+  sleep 2; i=$((i + 1))
+done
