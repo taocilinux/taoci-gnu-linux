@@ -26,7 +26,7 @@ Glaze mark: 釉 (glaze), redrawn from Ma Shan Zheng (SIL OFL 1.1), in celadon. `
 
 ## Default theme
 
-Taoci starts with Glaze Clay in light. Any other distro, or an os-release that cannot be read, starts with Glaze Celadon, which is dark only. A theme set in Settings always wins.
+Taoci starts with Glaze Clay in light. Any other distro, or an os-release that cannot be read, starts with Glaze Celadon in dark. A theme set in Settings always wins.
 
 ## Taoci-only by design (not distro-aware)
 
