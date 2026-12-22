@@ -1,9 +1,105 @@
 #!/bin/sh
-# Start the Taoci GNU/Linux installer (Calamares) as root on the current Wayland session.
+# Install Taoci GNU/Linux: check the machine, then open the installer (Calamares) as root on this Wayland session.
 # Live session: user glaze has passwordless sudo (live-config). Elsewhere: pkexec asks for a password.
+# In a terminal it shows each check. A UTF-8 locale gets the full look, anything older gets plain ASCII.
 set -eu
-if [ ! -d /run/live/medium ]; then
-  echo "taoci-install: this is not a Taoci live session (/run/live/medium missing)" >&2
+
+usage() {
+  cat <<'EOF'
+Usage: taoci-install [--check] [--plain] [calamares options]
+
+  --check   run the checks and stop, nothing is opened
+  --plain   ASCII output without color
+  --help    show this text
+
+Other options go to Calamares, for example -d for its debug log.
+EOF
+}
+
+check_only=0; plain=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) check_only=1 ;;
+    --plain) plain=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) break ;;
+  esac
+  shift
+done
+
+# ---- look
+tty=0; [ -t 1 ] && tty=1
+color=$tty; fancy=1
+[ "$(locale charmap 2>/dev/null)" = UTF-8 ] || fancy=0
+# the kernel's own console has color but almost none of the symbols
+case "${TERM:-dumb}" in dumb|unknown) color=0; fancy=0 ;; linux|vt*) fancy=0 ;; esac
+[ -z "${NO_COLOR:-}" ] || color=0
+if [ "$plain" = 1 ]; then color=0; fancy=0; fi
+R=''; B=''; D=''; red=''; green=''; yellow=''; clear_line=''
+if [ "$color" = 1 ]; then
+  e=$(printf '\033')
+  R="${e}[0m"; B="${e}[1m"; D="${e}[2m"; red="${e}[31m"; green="${e}[32m"; yellow="${e}[33m"; clear_line="${e}[2K"
+fi
+if [ "$fancy" = 1 ]; then ok='✓'; warn='!'; bad='✗'; dots='…'; else ok='[ ok ]'; warn='[warn]'; bad='[fail]'; dots='...'; fi
+
+say() { [ "$tty" = 0 ] || printf '%s\n' "$*"; }
+# row STATE NAME TEXT; warnings and failures are printed without a terminal too, they end up in the session log
+problems=0
+row() {
+  case "$1" in ok) m="$green$ok$R" ;; warn) m="$yellow$warn$R" ;; *) m="$red$bad$R"; problems=1 ;; esac
+  if [ "$tty" = 1 ]; then printf '\r%s  %s  %s%-12s%s %s\n' "$clear_line" "$m" "$B" "$2" "$R" "$3"
+  elif [ "$1" != ok ]; then echo "taoci-install: $2: $3" >&2; fi
+}
+busy() { if [ "$color" = 1 ]; then printf '\r  %s%s%s%s' "$D" "$1" "$dots" "$R"; fi; }
+
+version=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Taoci GNU/Linux}")
+say ''
+if [ "$fancy" = 1 ]; then
+  say "  $red╭───╮$R"
+  say "  $red│$R╭─╮$red│$R  $B$version$R"
+  say "  $red│$R│ │$red│$R  ${D}Installer$R"
+else
+  say "  $B$version$R"
+  say "  Installer"
+fi
+say ''
+
+# ---- checks
+live=0; [ ! -d /run/live/medium ] || live=1
+if [ "$live" = 1 ]; then row ok 'Live system' 'started from the Taoci medium'
+else row warn 'Live system' 'not a Taoci live session, the installer may not work'; fi
+
+gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1000000000 }'; }
+mem=$(awk '/^MemTotal/ { printf "%.0f", $2 * 1024 }' /proc/meminfo)
+if [ "$mem" -ge 1000000000 ]; then row ok 'Memory' "$(gb "$mem")"
+else row fail 'Memory' "$(gb "$mem"), at least 1 GB is needed"; fi
+
+# the largest disk that is not the one Taoci was started from (requiredStorage in modules/welcome.conf)
+from=''
+[ "$live" = 0 ] || from=$(lsblk -nro PKNAME,NAME "$(findmnt -no SOURCE /run/live/medium 2>/dev/null)" 2>/dev/null | awk 'NR == 1 { print NF > 1 ? $1 : "" }') || true
+disk=$(lsblk -bdnro NAME,SIZE,TYPE,RO 2>/dev/null | awk -v f="$from" '$3 == "disk" && $4 == 0 && $1 != f && $1 !~ /^(zram|fd|ram)/ && $2 > s { n = $1; s = $2 } END { if (n) print n, s }')
+size=${disk#* }
+if [ -z "$disk" ]; then row fail 'Disk' 'none found to install to'
+elif [ "$size" -lt 12884901888 ]; then row fail 'Disk' "${disk%% *} has $(gb "$size"), at least 12 GB is needed"
+else row ok 'Disk' "${disk%% *}, $(gb "$size")"; fi
+
+busy 'Checking the internet connection'
+online=0
+if curl -fsS --max-time 8 -o /dev/null https://repo.taocilinux.org/taoci/taoci-archive-keyring.gpg 2>/dev/null; then
+  online=1; row ok 'Internet' 'connected, other desktops can be downloaded'
+else row warn 'Internet' 'offline, only the Glaze desktop can be installed'; fi
+
+case "$(mokutil --sb-state 2>/dev/null || true)" in
+  *enabled*) row ok 'Secure Boot' 'on, the installer shows a one-time password for it' ;;
+  *) row ok 'Secure Boot' 'off' ;;
+esac
+say ''
+
+if [ "$check_only" = 1 ]; then exit "$problems"; fi
+
+# ---- start
+if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+  echo "taoci-install: the installer needs a desktop session, log in on tty1 first" >&2; exit 1
 fi
 rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 wl="${WAYLAND_DISPLAY:-wayland-1}"
@@ -12,6 +108,7 @@ case "$wl" in /*) ;; *) wl="$rt/$wl" ;; esac
 set -- env WAYLAND_DISPLAY="$wl" XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM="wayland;xcb" \
   ${DISPLAY:+DISPLAY="$DISPLAY"} ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
   QT_AUTO_SCREEN_SCALE_FACTOR=1 calamares "$@"
+
 if [ "$(id -u)" = 0 ]; then
   run() { "$@"; }
 elif sudo -n true 2>/dev/null; then
@@ -19,24 +116,40 @@ elif sudo -n true 2>/dev/null; then
 else
   run() { pkexec "$@"; }
 fi
+
 # Other desktops are downloaded, so the Desktop page needs the Taoci archive. settings.conf.online is the shipped
 # file; each start writes settings.conf from it, so connecting and reopening the installer brings the page back.
 conf=/etc/calamares/settings.conf
-if [ -d /run/live/medium ] && [ -f "$conf" ]; then
+if [ "$live" = 1 ] && [ -f "$conf" ]; then
   [ -f "$conf.online" ] || run cp "$conf" "$conf.online"
-  if curl -fsS --max-time 8 -o /dev/null https://repo.taocilinux.org/taoci/taoci-archive-keyring.gpg; then
+  if [ "$online" = 1 ]; then
     run cp "$conf.online" "$conf"
   else
-    echo "taoci-install: offline, the Desktop page is hidden" >&2
     run sed -i -e '/^  - packagechooser@desktop$/d' -e '/^  - shellprocess@taoci-desktop$/d' "$conf"
   fi
 fi
+
 # The live /etc/fstab (overlay root) confuses the partitioner: hide it while Calamares runs (as Debian does).
 moved=0
-if [ -d /run/live/medium ] && [ -f /etc/fstab ]; then
+restore() { [ "$moved" = 0 ] || { moved=0; run mv /etc/fstab.orig.calamares /etc/fstab; }; }
+trap restore EXIT
+trap 'exit 130' INT TERM HUP
+if [ "$live" = 1 ] && [ -f /etc/fstab ]; then
   run mv /etc/fstab /etc/fstab.orig.calamares && moved=1
 fi
+
+log="$rt/taoci-install.log"
+say "  Opening the installer$dots"
 rc=0
-run "$@" || rc=$?
-[ "$moved" = 1 ] && run mv /etc/fstab.orig.calamares /etc/fstab
+run "$@" >"$log" 2>&1 || rc=$?
+if [ "$rc" = 0 ]; then
+  say "  ${D}The installer was closed.$R"
+else
+  why="stopped with error $rc"; [ "$rc" -lt 128 ] || why="crashed (signal $((rc - 128)))"
+  echo "  $red$bad$R  The installer $why. Its log: $log" >&2
+  # started from the Start menu there is no terminal to read that in
+  [ "$tty" = 1 ] || gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.Notify "Taoci GNU/Linux" 0 "/etc/calamares/branding/taoci/logo.png" \
+    "The installer $why" "Its log is in $log" "[]" "{}" 0 >/dev/null 2>&1 || true
+fi
 exit "$rc"

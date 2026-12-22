@@ -67,6 +67,8 @@ The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 o
   finishes with Glaze, and a notification at login gives the command to try again. Offline, `taoci-install` hides the page.
 - Launch: `taoci-install.desktop` (Start menu, System; and a desktop icon in the live session) runs `/usr/bin/taoci-install`, which starts
   Calamares as root on the current Wayland display (`sudo -n` for the live user, else `pkexec`) and hides the live `/etc/fstab` meanwhile.
+- `taoci-install` checks memory, disk, network and Secure Boot first and shows them when run in a terminal, in plain ASCII when the
+  locale isn't UTF-8 (`--plain` forces that, `--check` stops after the checks). If Calamares crashes it says so and names the log.
 - First boot in live: `taoci-live-hint.service` (systemd user unit, only when `/run/live/medium` exists) adds the desktop shortcut to
   `~/.config/glaze/desktop.toml` and shows one notification pointing at the installer.
 - Checks done (2026-11-19): YAML of every config parses (PyYAML); shellcheck 0.11 clean on hook 0400, `taoci-install`,

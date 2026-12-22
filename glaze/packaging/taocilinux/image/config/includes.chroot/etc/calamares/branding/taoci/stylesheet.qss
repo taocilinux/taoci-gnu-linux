@@ -1,5 +1,5 @@
 /* Taoci GNU/Linux installer: Glaze Clay look (paper #F5F2EA, ink #2B2926, red #D33A26, border #CFC6B4).
-   Flat cut paper: 1px ink-ish borders, small radius, hard offset instead of blurred shadows. */
+   One paper background behind every page; only things you can click or type in have a border. */
 
 QWidget {
     font-family: "Inter", "Noto Sans", "Cantarell", sans-serif;
@@ -7,75 +7,145 @@ QWidget {
     color: #2B2926;
 }
 
-#mainApp, QStackedWidget, QDialog {
+#mainApp, QDialog, QMessageBox, #viewManager, #viewManagerStack, #viewManagerStack > QWidget,
+QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget, QTabWidget, #summaryStep, #slideshow {
     background-color: #F5F2EA;
+    border: none;
 }
-
-#sidebarApp {
-    background-color: #2B2926;
+#viewManagerStack {
+    padding: 10px 20px 0 20px;
 }
-
-#sidebarMenuApp, #sidebarMenuApp QLabel {
-    color: #F5F2EA;
-    background-color: #2B2926;
-}
-
-QLabel#productName, #mainApp QLabel[objectName^="welcome"] {
-    color: #2B2926;
+QLabel, QCheckBox, QRadioButton, QToolButton, #partitionBarView, #partitionLabel {
+    background-color: transparent;
+    border: none;
 }
 
 QPushButton {
-    background-color: #FBF9F4;
-    color: #2B2926;
-    border: 1px solid #2B2926;
-    border-radius: 5px;
-    padding: 5px 14px;
-    min-height: 18px;
+    background-color: transparent;
+    border: 1px solid #B8AE9B;
+    border-radius: 6px;
+    padding: 6px 18px;
+    min-height: 20px;
 }
 QPushButton:hover {
-    background-color: #EFE9DC;
+    background-color: #EAE4D6;
 }
 QPushButton:pressed {
-    background-color: #E4DCCB;
+    background-color: #DED6C4;
 }
-QPushButton:default, QPushButton#view-button-next, QPushButton#view-button-install {
+QPushButton:focus {
+    border-color: #2B2926;
+}
+QPushButton:default, QPushButton#view-button-next {
     background-color: #D33A26;
+    border-color: #D33A26;
     color: #FFFFFF;
-    border: 1px solid #A62C1C;
+    font-weight: 600;
 }
 QPushButton:default:hover, QPushButton#view-button-next:hover {
     background-color: #BC3220;
+    border-color: #BC3220;
 }
-QPushButton:disabled {
-    color: #9A9386;
-    border-color: #CFC6B4;
-    background-color: #F0ECE2;
+QPushButton:default:focus, QPushButton#view-button-next:focus {
+    border-color: #2B2926;
+}
+QPushButton:disabled, QPushButton#view-button-next:disabled {
+    background-color: transparent;
+    border-color: #DED6C4;
+    color: #A59D8E;
+}
+/* Cancel is always there and rarely wanted */
+QPushButton#view-button-cancel {
+    border-color: transparent;
+}
+QPushButton#view-button-cancel:focus {
+    border-color: #2B2926;
 }
 
 QLineEdit, QComboBox, QSpinBox, QListView, QTreeView, QTableView, QTextBrowser, QPlainTextEdit {
     background-color: #FFFFFF;
-    color: #2B2926;
     border: 1px solid #CFC6B4;
-    border-radius: 5px;
-    padding: 3px 6px;
+    border-radius: 6px;
+    padding: 4px 8px;
     selection-background-color: #D33A26;
     selection-color: #FFFFFF;
+    outline: none;
 }
-QLineEdit:focus, QComboBox:focus, QListView:focus, QTreeView:focus {
-    border: 1px solid #D33A26;
+QLineEdit, QComboBox, QSpinBox {
+    min-height: 22px;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QListView:focus, QTreeView:focus {
+    border-color: #2B2926;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 28px;
+}
+QComboBox::down-arrow {
+    image: url(/etc/calamares/branding/taoci/arrow-down.png);
+    width: 12px;
+    height: 12px;
+}
+QComboBox QAbstractItemView {
+    border-radius: 0;
+    padding: 2px;
+}
+QListView, QTreeView {
+    padding: 4px;
+}
+QListView::item, QTreeView::item {
+    padding: 6px 8px;
+    border-radius: 4px;
+}
+QListView::item:hover, QTreeView::item:hover {
+    background-color: #F0ECE2;
+}
+QListView::item:selected, QTreeView::item:selected {
+    background-color: #D33A26;
+    color: #FFFFFF;
 }
 
+QCheckBox, QRadioButton {
+    spacing: 8px;
+}
 QCheckBox::indicator, QRadioButton::indicator {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
+    background-color: #FFFFFF;
+    border: 1px solid #8C8475;
+}
+QCheckBox::indicator {
+    border-radius: 4px;
+}
+QRadioButton::indicator {
+    border-radius: 9px;
+}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background-color: #D33A26;
+    border-color: #D33A26;
+}
+QCheckBox::indicator:checked {
+    image: url(/etc/calamares/branding/taoci/check.png);
+}
+QRadioButton::indicator:checked {
+    image: url(/etc/calamares/branding/taoci/dot.png);
+}
+
+#summaryItemTitle {
+    font-weight: 600;
+}
+#summaryItemBody {
+    background-color: transparent;
+    color: #4A463F;
 }
 
 QProgressBar {
-    border: 1px solid #2B2926;
-    border-radius: 5px;
-    background-color: #FBF9F4;
-    text-align: center;
-    color: #2B2926;
+    border: none;
+    border-radius: 4px;
+    background-color: #DED6C4;
+    min-height: 8px;
+    max-height: 8px;
+    color: transparent;
 }
 QProgressBar::chunk {
     background-color: #D33A26;
@@ -83,7 +153,7 @@ QProgressBar::chunk {
 }
 
 QScrollBar:vertical {
-    background: #F0ECE2;
+    background: transparent;
     width: 10px;
 }
 QScrollBar::handle:vertical {
@@ -91,9 +161,13 @@ QScrollBar::handle:vertical {
     border-radius: 4px;
     min-height: 24px;
 }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
 
 QToolTip {
     background-color: #2B2926;
     color: #F5F2EA;
-    border: 1px solid #2B2926;
+    border: none;
+    padding: 4px 8px;
 }
