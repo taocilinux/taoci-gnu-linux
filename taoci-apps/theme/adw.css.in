@@ -67,6 +67,10 @@ button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular)
 }
 button:not(:disabled):hover { background-color: @hover; }
 button:not(:disabled):checked { background-color: @sel_bg; color: @sel_fg; }
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.osd):checked { background-color: @sel_bg; }
+.linked:not(.vertical) > button:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.linked:not(.vertical) > button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-width: 0; }
+windowcontrols > button:not(.flat):not(.suggested-action):not(.destructive-action):not(.circular):not(.osd) { background-color: transparent; border-color: transparent; }
 button.suggested-action { background-color: @accent; color: #2B1A12; }
 button.suggested-action:not(:disabled):hover { background-color: @accent_hi; }
 button.destructive-action:not(:disabled):hover { background-color: shade(@danger, 0.93); color: #FFFFFF; }
@@ -101,8 +105,8 @@ scale highlight { background-color: @accent; }
 progressbar progress { background-color: @accent; }
 toast { border-radius: 6px; box-shadow: none; border: 1px solid @line; }
 tabbar tab:selected, tabbar tab:checked { box-shadow: inset 0 -2px @accent; }
-.dim-label, .caption, .subtitle { color: @muted; }
-.title-1, .title-2, .title-3, .title-4, .heading { font-family: "Source Serif 4", "Noto Serif", serif; }
+/* @muted is already the quiet ink; libadwaita's own fade on top of it made these too faint to read */
+.dim-label, .dimmed, .caption, .subtitle { color: @muted; opacity: 1; }
 .taoci-pill { background-color: @sel_bg; color: @sel_fg; border-radius: 8px; padding: 0 7px; }
 .taoci-plain { background: transparent; }
 .taoci-plain > row { background: transparent; padding: 0; margin-bottom: 8px; }

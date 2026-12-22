@@ -31,9 +31,21 @@ def flathub_enabled():
 class WelcomeWindow(ToolWindow):
     def __init__(self, app):
         super().__init__(app, "Welcome to Taoci", 720, 700)
-        intro = Adw.StatusPage(icon_name="taoci-logo", title="Welcome to Taoci GNU/Linux",
-                               description="A few choices to finish setting up. Everything here can be changed later.")
-        intro.set_vexpand(False)
+        self.header.set_show_title(False)  # the page says it already
+        # Not Adw.StatusPage: it scrolls inside itself, so in this scrolled page it shrinks and cuts off the logo
+        intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6, margin_bottom=6)
+        logo = Gtk.Image(pixel_size=80, margin_bottom=10, accessible_role=Gtk.AccessibleRole.PRESENTATION)
+        sm = Adw.StyleManager.get_default()
+
+        def pick_logo(*_):  # the normal logo's inner arch is dark ink, invisible on the dark window
+            logo.set_from_icon_name("taoci-logo-on-dark" if sm.get_dark() else "taoci-logo")
+        sm.connect("notify::dark", pick_logo)
+        pick_logo()
+        intro.append(logo)
+        intro.append(Gtk.Label(label="Welcome to Taoci GNU/Linux", css_classes=["title-1"], wrap=True,
+                               justify=Gtk.Justification.CENTER))
+        intro.append(Gtk.Label(label="A few choices to finish setting up. Everything here can be changed later.",
+                               css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER))
         self.box.append(intro)
 
         g = group("Media and apps")
@@ -75,7 +87,7 @@ class WelcomeWindow(ToolWindow):
         g = group("Your system")
         for title, sub, tool in (("Drivers", "NVIDIA, Broadcom Wi-Fi, firmware", "taoci-drivers"),
                                  ("Updates", "Snapshot first, then update", "taoci-update"),
-                                 ("Snapshots & Repair", "Go back to an earlier state, fix the boot loader", "taoci-repair")):
+                                 ("Snapshots &amp; Repair", "Go back to an earlier state, fix the boot loader", "taoci-repair")):
             r = Adw.ActionRow(title=title, subtitle=sub, activatable=True)
             r.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
             r.connect("activated", lambda _r, t=tool: launch(t))
@@ -101,7 +113,7 @@ class WelcomeWindow(ToolWindow):
             if ok is None:
                 w = Gtk.Label(label="Flatpak not installed", valign=Gtk.Align.CENTER)
             elif ok:
-                w = Gtk.Image(icon_name="emblem-ok-symbolic", tooltip_text="Done")
+                w = Gtk.Image(icon_name="object-select-symbolic", tooltip_text="Done")
             else:
                 w = button("Install" if row is self.codecs_row else "Enable", action, suggested=True)
             row._suffix = w
