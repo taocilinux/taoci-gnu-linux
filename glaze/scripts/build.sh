@@ -30,7 +30,7 @@ OPTIONS:
 WHAT IT DOES:
     1. `cargo build` for the portable workspace at the repository root.
     2. On Linux, `cargo build` for every app manifest under apps/*/Cargo.toml
-       (glaze-shell, glaze-settings). Off Linux those apps are skipped, because
+       (glaze-shell, glaze-settings, glaze-files). Off Linux those apps are skipped, because
        they require GTK4 + gtk4-layer-shell.
 EOF
 }
@@ -54,7 +54,9 @@ command -v cargo >/dev/null 2>&1 || die "cargo not found. Run scripts/bootstrap-
 cd "$ROOT"
 
 log "building portable workspace ($ROOT) ${PROFILE_FLAG:-(debug)}"
-cargo build --locked ${PROFILE_FLAG:+$PROFILE_FLAG} --workspace
+features=()
+if [[ "$(uname -s)" == Linux ]]; then features=(--features glaze-service/dbus); fi
+cargo build --locked ${PROFILE_FLAG:+$PROFILE_FLAG} --workspace "${features[@]}"
 
 if [[ "$WORKSPACE_ONLY" -eq 1 ]]; then
     log "skipping GTK apps (--workspace-only)"

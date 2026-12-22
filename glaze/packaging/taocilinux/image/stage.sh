@@ -18,6 +18,7 @@ dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-snapshot" "$INC/usr/shar
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tools-helper" "$INC/usr/share/taoci/taoci-tools-helper.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tuning" "$INC/usr/share/taoci/taoci-tuning.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-security-defaults" "$INC/usr/share/taoci/taoci-security-defaults.deb"
+dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-privacy" "$INC/usr/share/taoci/taoci-privacy.deb"
 # Taoci kernel: local builds (kernel/build-kernel.sh output) when TAOCI_KERNEL_DEBS is set, else the Taoci archive
 rm -rf "$HERE/config/packages.chroot"
 if [ -n "${TAOCI_KERNEL_DEBS:-}" ]; then
@@ -48,8 +49,9 @@ echo "== Taoci apps: all of $LOCAL_SRC (build-all.sh installs only Taoci apps th
 rsync -a --exclude 'bin/fede-*' --exclude 'include' --exclude '*.la' --exclude 'share/man' "$LOCAL_SRC/" "$INC/usr/local/"
 
 echo "== Glaze session: binaries from $GLAZE_SRC/bin, data from the repo checkout $GLAZE_REPO"
-mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze"
-for b in glaze glaze-service glaze-session glaze-compositor glaze-shell glaze-settings; do
+mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/share/xsessions" \
+  "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze/"{themes,assets}
+for b in glaze glaze-service glaze-session glaze-compositor glaze-x11 glaze-shell glaze-settings taoci-care; do
   found=""
   for d in "$GLAZE_SRC/bin" "$GLAZE_REPO/target/release" "$GLAZE_REPO/apps/$b/target/release"; do
     [ -x "$d/$b" ] && { found="$d/$b"; break; }
@@ -58,8 +60,9 @@ for b in glaze glaze-service glaze-session glaze-compositor glaze-shell glaze-se
   install -m 0755 "$found" "$INC/usr/local/bin/$b"
 done
 [ -x "$GLAZE_REPO/target/release/glaze-toplevel-ctl" ] && install -m 0755 "$GLAZE_REPO/target/release/glaze-toplevel-ctl" "$INC/usr/local/bin/" || true
-cp -a "$GLAZE_REPO/themes" "$INC/usr/local/share/glaze/themes"
-cp -a "$GLAZE_REPO/assets" "$INC/usr/local/share/glaze/assets"
+cp -a "$GLAZE_REPO/themes/." "$INC/usr/local/share/glaze/themes/"
+cp -a "$GLAZE_REPO/assets/." "$INC/usr/local/share/glaze/assets/"
+install -m644 "$GLAZE_REPO/LICENSE-MIT" "$INC/usr/local/share/glaze/LICENSE-MIT"
 cat > "$INC/usr/local/share/wayland-sessions/glaze.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -69,6 +72,15 @@ Exec=/usr/local/bin/glaze-session run
 TryExec=/usr/local/bin/glaze-session
 DesktopNames=Glaze
 EOF
+cat > "$INC/usr/share/xsessions/glaze-x11.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Glaze (X11)
+Comment=Glaze Desktop on Xorg
+Exec=/usr/local/bin/glaze-session run --x11
+TryExec=/usr/local/bin/glaze-x11
+DesktopNames=Glaze
+EOF
 cat > "$INC/usr/local/share/applications/glaze-settings.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -76,11 +88,20 @@ Name=Glaze Settings
 Comment=Configure Glaze Desktop
 Exec=/usr/local/bin/glaze-settings
 TryExec=/usr/local/bin/glaze-settings
-Icon=glaze-mark
+Icon=glaze-settings
 Terminal=false
 Categories=Settings;DesktopSettings;
 Keywords=glaze;settings;appearance;panel;
 EOF
+install -Dm644 "$GLAZE_REPO/assets/icons/glaze-settings.svg" "$INC/usr/local/share/icons/hicolor/scalable/apps/glaze-settings.svg"
+
+login="$GLAZE_REPO/data/login"
+install -Dm755 "$login/glaze-login-theme" "$INC/usr/libexec/glaze/glaze-login-theme"
+install -Dm644 "$login/io.github.taocilinux.glaze.login-theme.policy" \
+  "$INC/usr/share/polkit-1/actions/io.github.taocilinux.glaze.login-theme.policy"
+install -d "$INC/usr/share/glaze/login" "$INC/usr/share/themes"
+install -m644 "$login/"*.png "$login/avatar.svg" "$login/greeter.conf" "$INC/usr/share/glaze/login/"
+cp -a "$login/GlazeDE" "$INC/usr/share/themes/"
 install -m 0644 "$GLAZE_REPO/packaging/sway/sway.conf" "$INC/etc/skel/.config/glaze/sway.conf"
 # fastfetch/mime/theme env etc. already live in config/includes.chroot (tracked)
 

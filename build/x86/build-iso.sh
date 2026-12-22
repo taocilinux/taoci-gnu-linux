@@ -38,11 +38,18 @@ if [ "$INSIDE" = 0 ]; then
   "$DOCKER" build --platform linux/amd64 ${bargs[@]+"${bargs[@]}"} -t taoci-builder "$ROOT/build/x86"
   log "running the build (privileged: live-build needs to mount filesystems). Expect 40-120 minutes."
   # Source is mounted read-only and copied inside, so Windows/NTFS bind-mount quirks never touch the build.
-  # Named volumes keep the work tree and the crate registry between runs (docker volume rm taoci-work taoci-cargo to reset).
-  "$DOCKER" run --rm --privileged --platform linux/amd64 \
+  # Named volumes keep the work tree and the crate registry between runs. The work volume is per checkout: two
+  # checkouts sharing one wiped each other's tree and ISO mid-build (TAOCI_WORK_VOLUME picks a name; list them with
+  # docker volume ls -f name=taoci-work, remove one to reset). The crate caches are shared, cargo locks those itself.
+  VOL="${TAOCI_WORK_VOLUME:-taoci-work-$(printf %s "$ROOT" | cksum | cut -d' ' -f1)}"
+  if [ -n "$("$DOCKER" ps -q -f "name=^$VOL$")" ]; then
+    echo "a build of this checkout is already running (container $VOL); wait for it or: $DOCKER rm -f $VOL" >&2; exit 1
+  fi
+  log "work volume: $VOL"
+  "$DOCKER" run --rm --privileged --platform linux/amd64 --name "$VOL" \
     -v "$ROOT":/src:ro \
     -v "$OUT":/out \
-    -v taoci-work:/work \
+    -v "$VOL":/work \
     -v taoci-cargo-registry:/opt/cargo/registry -v taoci-cargo-git:/opt/cargo/git \
     ${TAOCI_KERNEL_DEBS:+-v "$TAOCI_KERNEL_DEBS":/kernel-debs:ro -e TAOCI_KERNEL_DEBS=/kernel-debs} \
     -e TAOCI_KERNEL="${TAOCI_KERNEL:-taoci}" \
@@ -65,23 +72,19 @@ log "copying sources to $WORK"
 mkdir -p "$WORK"
 rsync -a --delete --exclude .git --exclude 'target' --exclude 'out' --exclude '__pycache__' --exclude '*.pyc' \
   "$SRC/" "$WORK/"
-# keep cargo target dirs in the (volume) work tree between runs
-mkdir -p /work/target-root /work/target-shell /work/target-settings
-
-# ---- stage 1a: Glaze (Rust). Workspace crates share one target dir; the two GTK4 apps are their own workspaces.
+# ---- stage 1a: Glaze (Rust). Keep Cargo output in the volume between runs.
 log "stage 1a: Glaze (release)"
 cd "$WORK/glaze"
-export CARGO_TARGET_DIR=/work/target-root
-cargo build --locked --release -j"$(nproc)" -p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p taoci-care
+CARGO_TARGET_DIR=/work/target-root cargo build --locked --release -j"$(nproc)" \
+  --features glaze-service/dbus -p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-x11 -p taoci-care
+mkdir -p target
+ln -sfn /work/target-root/release target/release
 for app in glaze-shell glaze-settings; do
-  ( cd "apps/$app" && CARGO_TARGET_DIR="/work/target-${app#glaze-}" cargo build --locked --release -j"$(nproc)" )
+  target="/work/target-${app#glaze-}"
+  CARGO_TARGET_DIR="$target" cargo build --locked --release -j"$(nproc)" --manifest-path "apps/$app/Cargo.toml"
+  mkdir -p "apps/$app/target"
+  ln -sfn "$target/release" "apps/$app/target/release"
 done
-unset CARGO_TARGET_DIR
-# stage.sh looks for <repo>/target/release and <repo>/apps/<app>/target/release: link the volume dirs there
-mkdir -p "$WORK/glaze/target" "$WORK/glaze/apps/glaze-shell/target" "$WORK/glaze/apps/glaze-settings/target"
-ln -sfn /work/target-root/release "$WORK/glaze/target/release"
-ln -sfn /work/target-shell/release "$WORK/glaze/apps/glaze-shell/target/release"
-ln -sfn /work/target-settings/release "$WORK/glaze/apps/glaze-settings/target/release"
 
 # ---- stage 1b: Taoci apps (taoci-apps/build-all.sh logic; build deps are already in the image)
 log "stage 1b: Taoci apps (Files, Terminal, Text, Calculator, Monitor, Viewer, Store, Tools)"

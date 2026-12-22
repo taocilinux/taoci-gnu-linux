@@ -1,0 +1,14 @@
+Package: taoci-privacy
+Version: 26.12-1
+Section: net
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: python3 (>= 3.11), dnscrypt-proxy, network-manager, nftables, policykit-1 | polkitd
+Description: Taoci privacy defaults
+ Encrypted DNS through dnscrypt-proxy, a different Wi-Fi MAC address per network, IPv6 privacy
+ addresses and a stricter Firefox. One file, /etc/taoci/privacy.toml, and one command,
+ taoci-privacy, control all of it, the same as Settings > Privacy & Security.
+ .
+ taoci-privacy-plus adds the proxy for getting past network blocks, Tor and USB blocking;
+ taoci-privacy-full adds the kill switch and app sandboxing.

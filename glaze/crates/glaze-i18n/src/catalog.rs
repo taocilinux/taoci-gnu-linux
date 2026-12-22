@@ -190,6 +190,7 @@ pub fn catalog_for(locale: &str) -> Catalog {
         let path = dir.join(format!("{normalised}.txt"));
         if let Ok(catalog) = Catalog::from_file(&normalised, &path) {
             messages.extend(catalog.messages);
+            break;
         }
     }
 

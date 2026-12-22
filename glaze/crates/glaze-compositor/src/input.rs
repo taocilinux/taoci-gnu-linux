@@ -6,10 +6,13 @@
 
 use std::time::{Duration, Instant};
 
-use glaze_wm::{detect_zone, Key, Mods, Rect};
+pub use glaze_wm::bindings::{comp_binding, drag_zone, CompAction};
+use glaze_wm::{Key, Mods, Rect};
 use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+    GestureEndEvent, GestureSwipeUpdateEvent as SwipeUpdate, InputBackend, InputEvent, KeyState,
+    KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, Switch,
+    SwitchState, SwitchToggleEvent,
 };
 use smithay::desktop::{layer_map_for_output, WindowSurfaceType};
 use smithay::input::keyboard::{keysyms, FilterResult, Keycode, Keysym, KeysymHandle};
@@ -25,7 +28,8 @@ use smithay::utils::{Logical, Point, Serial, SERIAL_COUNTER};
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 use tracing::info;
 
-use crate::frame::{self, Button, Edges, FramePart};
+use crate::anim::{AnimKind, RectF, WindowAnim};
+use crate::frame::{Button, Edges, FramePart};
 use crate::state::State;
 
 const BTN_LEFT: u32 = 0x110;
@@ -109,51 +113,23 @@ fn shortcut_keys(handle: &KeysymHandle<'_>, mods: Mods) -> impl Iterator<Item = 
     raw.into_iter().filter_map(key_of).chain(fallback)
 }
 
-/// Compositor bindings that mirror the Sway session's keys (sway.conf and
-/// `glaze-snap`), checked before the `glaze-wm` keymap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CompAction {
-    Snap(glaze_wm::SnapZone),
-    RestoreOrMinimize,
-    Minimize,
-    RestoreLastMinimized,
-    ToggleFullscreen,
-    ToggleFloating,
-    Terminal,
-    Exit,
-    Lock,
-}
-
-/// The Glaze/Sway key table (Super = Mod4).
-pub fn comp_binding(m: Mods, key: &Key) -> Option<CompAction> {
-    use glaze_wm::SnapZone::*;
-    let only_super = m.super_ && !m.ctrl && !m.alt && !m.shift;
-    let super_shift = m.super_ && m.shift && !m.ctrl && !m.alt;
-    let super_ctrl = m.super_ && m.ctrl && !m.shift && !m.alt;
-    Some(match key {
-        Key::Down if only_super => CompAction::RestoreOrMinimize,
-        Key::Left if super_shift => CompAction::Snap(TopLeft),
-        Key::Right if super_shift => CompAction::Snap(TopRight),
-        Key::Left if super_ctrl => CompAction::Snap(BottomLeft),
-        Key::Right if super_ctrl => CompAction::Snap(BottomRight),
-        Key::Up if super_shift => CompAction::Snap(TopHalf),
-        Key::Down if super_shift => CompAction::Snap(BottomHalf),
-        Key::Char('c') if only_super => CompAction::Snap(Center),
-        Key::Char('m') if only_super => CompAction::Minimize,
-        Key::Char('m') if super_shift => CompAction::RestoreLastMinimized,
-        Key::Char('f') if only_super => CompAction::ToggleFullscreen,
-        Key::Space if super_shift => CompAction::ToggleFloating,
-        Key::Enter if only_super => CompAction::Terminal,
-        Key::Char('t') if m.ctrl && m.alt && !m.super_ && !m.shift => CompAction::Terminal,
-        Key::Char('e') if super_shift => CompAction::Exit,
-        Key::Char('l') if only_super => CompAction::Lock,
-        _ => return None,
+fn core_search_key(sym: Keysym, utf8: &mut [u8; 4]) -> Option<&str> {
+    Some(match sym.raw() {
+        keysyms::KEY_BackSpace => "BackSpace",
+        keysyms::KEY_Return | keysyms::KEY_KP_Enter => "Return",
+        keysyms::KEY_Up | keysyms::KEY_KP_Up => "Up",
+        keysyms::KEY_Down | keysyms::KEY_KP_Down => "Down",
+        _ => sym
+            .key_char()
+            .filter(|c| !c.is_control())?
+            .encode_utf8(utf8),
     })
 }
 
 enum KeyAction {
     Wm(glaze_wm::WmAction),
     Comp(CompAction),
+    Launch(String),
     Quit,
     /// Ctrl+Alt+F<n>: switch to VT n (session backend).
     Vt(i32),
@@ -177,35 +153,104 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
         }
         InputEvent::PointerMotion { event } => {
             let mut pos = state.pointer_location + event.delta();
-            let geos: Vec<_> = state
-                .outputs
-                .iter()
-                .filter_map(|o| state.space.output_geometry(o))
-                .filter(|g| g.size.w > 0 && g.size.h > 0)
-                .collect();
-            if let Some(clamped) = geos
-                .iter()
-                .map(|geo| {
-                    let cx = pos
-                        .x
-                        .clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w - 1) as f64);
-                    let cy = pos
-                        .y
-                        .clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h - 1) as f64);
-                    let dx = pos.x - cx;
-                    let dy = pos.y - cy;
-                    (dx * dx + dy * dy, Point::from((cx, cy)))
-                })
-                .min_by(|(d1, _), (d2, _)| d1.total_cmp(d2))
-                .map(|(_, p)| p)
+            if let Some(geo) = state
+                .output
+                .as_ref()
+                .and_then(|o| state.space.output_geometry(o))
             {
-                pos = clamped;
+                pos.x = pos
+                    .x
+                    .clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w - 1) as f64);
+                pos.y = pos
+                    .y
+                    .clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h - 1) as f64);
             }
             on_motion(state, pos, event.time_msec());
         }
         InputEvent::PointerButton { event } => on_button::<B>(state, event),
         InputEvent::PointerAxis { event } => on_axis::<B>(state, event),
+        InputEvent::GestureSwipeBegin { event } => swipe_begin(state, event.fingers()),
+        InputEvent::GestureSwipeUpdate { event } => {
+            swipe_update(
+                state,
+                <B::GestureSwipeUpdateEvent as SwipeUpdate<B>>::delta(&event),
+            );
+        }
+        InputEvent::GestureSwipeEnd { event } => swipe_end(state, event.cancelled()),
+        InputEvent::SwitchToggle { event } if event.switch() == Some(Switch::Lid) => {
+            state.on_lid(event.state() == SwitchState::On);
+        }
         _ => {}
+    }
+}
+
+pub(crate) fn swipe_begin(state: &mut State, fingers: u32) {
+    state.snap_panel = None;
+    state.overview_swipe =
+        (fingers == 3 && !state.locked && state.overview_press.is_none()).then(Point::default);
+}
+
+pub(crate) fn swipe_update(state: &mut State, delta: Point<f64, Logical>) {
+    if let Some(total) = state.overview_swipe.as_mut() {
+        *total += delta;
+        let total = *total;
+        if state.overview_drag.is_some()
+            || (total.y.abs() >= 12.0 && total.y.abs() > total.x.abs() * 1.15)
+        {
+            crate::render::overview::swipe(state, total.y);
+        } else {
+            crate::workspace_slide::update(state, total.x, total.y);
+        }
+    }
+}
+
+pub(crate) fn swipe_end(state: &mut State, cancelled: bool) {
+    let Some(delta) = state.overview_swipe.take() else {
+        return;
+    };
+    if let Some((original, _)) = state.overview_drag {
+        let open = if cancelled || delta.y.abs() < 55.0 {
+            original
+        } else {
+            delta.y < 0.0
+        };
+        crate::render::overview::set_open(state, open);
+        return;
+    }
+    if crate::workspace_slide::finish(state, cancelled) || cancelled {
+        return;
+    }
+    if delta.y.abs() >= 55.0 && delta.y.abs() > delta.x.abs() {
+        crate::render::overview::set_open(state, delta.y < 0.0);
+    } else if delta.x.abs() >= 55.0 && delta.x.abs() > delta.y.abs() {
+        crate::workspace_slide::change(state, delta.x);
+    }
+}
+
+/// A host focus change may swallow releases for keys that were held.
+pub(crate) fn release_nested_keys(state: &mut State) {
+    state.lone_super = None;
+    state.lone_super_fire = false;
+    let Some(keyboard) = state.seat.get_keyboard() else {
+        return;
+    };
+    let suppressed = std::mem::take(&mut state.suppressed_keys);
+    let time = state.now().as_millis() as u32;
+    for key in keyboard.pressed_keys() {
+        keyboard.input(
+            state,
+            key,
+            KeyState::Released,
+            SERIAL_COUNTER.next_serial(),
+            time,
+            |_, _, _| {
+                if suppressed.contains(&key) {
+                    FilterResult::Intercept(())
+                } else {
+                    FilterResult::Forward
+                }
+            },
+        );
     }
 }
 
@@ -246,6 +291,13 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
             } else {
                 None
             };
+            if !state.locked
+                && handle.modified_sym().raw() == keysyms::KEY_Escape
+                && crate::core_shell::escape(state)
+            {
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
             // Locked: only VT switching is handled here; every other key goes
             // to the lock surface (no shortcut can bypass the locker).
             if state.locked {
@@ -280,6 +332,44 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
                     (sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32,
                 ));
             }
+            if state.snap_panel.take().is_some() {
+                state.needs_redraw = true;
+                if sym == keysyms::KEY_Escape {
+                    state.suppressed_keys.push(keycode);
+                    return FilterResult::Intercept(KeyAction::Swallow);
+                }
+            }
+            // The Apple Mission Control action is KEY_SCALE (XKB XF86LaunchA).
+            // Plain F3 stays available to clients.
+            let mission_control = !m.ctrl
+                && !m.alt
+                && !m.super_
+                && !m.shift
+                && matches!(sym, keysyms::KEY_XF86LaunchA | keysyms::KEY_XF86TaskPane);
+            if mission_control
+                || (m.super_ && m.ctrl && !m.alt && !m.shift && sym == keysyms::KEY_space)
+            {
+                state.lone_super = None;
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Comp(CompAction::ToggleOverview));
+            }
+            if state.overview {
+                state.lone_super = None;
+                state.suppressed_keys.push(keycode);
+                if sym == keysyms::KEY_Escape {
+                    crate::render::overview::close(state);
+                } else if !m.ctrl && !m.alt {
+                    let tab =
+                        m.super_ && matches!(sym, keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab);
+                    let current = state.wm.active_workspace();
+                    if sym == keysyms::KEY_Left || (tab && m.shift) {
+                        crate::workspace_slide::select(state, current.saturating_sub(1));
+                    } else if sym == keysyms::KEY_Right || tab {
+                        crate::workspace_slide::select(state, current + 1);
+                    }
+                }
+                return FilterResult::Intercept(KeyAction::Swallow);
+            }
             for key in shortcut_keys(&handle, m) {
                 if let Some(action) = comp_binding(m, &key) {
                     state.suppressed_keys.push(keycode);
@@ -290,6 +380,22 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
                     return FilterResult::Intercept(KeyAction::Wm(action));
                 }
             }
+            if let Some(core) = state
+                .core
+                .as_mut()
+                .filter(|c| !m.ctrl && !m.alt && !m.super_ && c.shell.start_open())
+            {
+                let mut utf8 = [0; 4];
+                if let Some(key) = core_search_key(Keysym::new(sym), &mut utf8) {
+                    let action = match core.shell.search_key(key) {
+                        Some(glaze_core_shell::Action::Launch(cmd)) => KeyAction::Launch(cmd),
+                        _ => KeyAction::Swallow,
+                    };
+                    state.needs_redraw = true;
+                    state.suppressed_keys.push(keycode);
+                    return FilterResult::Intercept(action);
+                }
+            }
             FilterResult::Forward
         },
     );
@@ -298,13 +404,16 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
     }
     if std::mem::take(&mut state.lone_super_fire) {
         info!("lone Super: toggle Start");
-        state.spawn("glaze-shell --toggle-start");
+        if !crate::core_shell::toggle_start(state) {
+            state.spawn("glaze-shell --toggle-start");
+        }
     }
     match action {
         Some(KeyAction::Wm(action)) => state.apply_action(action),
         Some(KeyAction::Swallow) => {}
         Some(KeyAction::Vt(vt)) => crate::backend::change_vt(state, vt),
         Some(KeyAction::Comp(a)) => apply_comp_action(state, a),
+        Some(KeyAction::Launch(cmd)) => state.spawn(&cmd),
         Some(KeyAction::Quit) => {
             info!("Ctrl+Alt+Backspace: exiting");
             state.request_exit();
@@ -317,12 +426,22 @@ fn apply_comp_action(state: &mut State, action: CompAction) {
     info!(?action, "key binding");
     let focused = state.wm.focused().map(str::to_owned);
     match action {
+        CompAction::SnapLayouts => {
+            if let Some(id) = focused {
+                crate::render::snap_ui::open(state, id);
+            }
+        }
+        CompAction::ToggleOverview => {
+            crate::render::overview::set_open(state, !state.overview);
+        }
         CompAction::Terminal => {
             let term = std::env::var("TERMINAL").unwrap_or_else(|_| "foot".into());
             state.spawn(&term);
         }
         CompAction::Exit => state.request_exit_animated(),
-        CompAction::Lock => state.start_locker(),
+        CompAction::Lock => {
+            let _ = state.start_locker();
+        }
         CompAction::RestoreLastMinimized => {
             if let Some(id) = state.wm.last_minimized().map(str::to_owned) {
                 state.activate_window(&id);
@@ -374,26 +493,30 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         }
         return None;
     }
+    if state.snap_panel.is_some() || state.overview || state.workspace_slide.is_some() {
+        return None;
+    }
+    // Glaze Core: the compositor-drawn taskbar and menus take the pointer.
+    if crate::core_shell::covers(state, pos) {
+        return None;
+    }
+    let output = state.output.as_ref()?;
+    let output_geo = state.space.output_geometry(output)?;
+    let map = layer_map_for_output(output);
     let layer_hit = |layers: &[Layer]| -> Option<Under> {
-        for output in &state.outputs {
-            let Some(output_geo) = state.space.output_geometry(output) else {
-                continue;
-            };
-            let map = layer_map_for_output(output);
-            for layer in layers {
-                // A popover stays interactive above the transparent dismiss layer.
-                for kind in [
-                    WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE,
-                    WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
-                ] {
-                    for l in map.layers_on(*layer).rev() {
-                        let Some(geo) = map.layer_geometry(l) else {
-                            continue;
-                        };
-                        let origin = (geo.loc + output_geo.loc).to_f64();
-                        if let Some((surface, loc)) = l.surface_under(pos - origin, kind) {
-                            return Some(Under::Surface(surface, loc.to_f64() + origin));
-                        }
+        for layer in layers {
+            // A popover stays interactive above the transparent dismiss layer.
+            for kind in [
+                WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE,
+                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+            ] {
+                for l in map.layers_on(*layer).rev() {
+                    let Some(geo) = map.layer_geometry(l) else {
+                        continue;
+                    };
+                    let origin = (geo.loc + output_geo.loc).to_f64();
+                    if let Some((surface, loc)) = l.surface_under(pos - origin, kind) {
+                        return Some(Under::Surface(surface, loc.to_f64() + origin));
                     }
                 }
             }
@@ -417,6 +540,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
             }
         }
     }
+    let now = state.now();
     for entry in state.windows.iter().rev() {
         let (Some(id), Some(rest)) = (entry.id.as_deref(), entry.rest) else {
             continue;
@@ -424,37 +548,90 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         if !entry.shown || state.space.element_location(&entry.window).is_none() {
             continue;
         }
-        let loc = state.space.element_location(&entry.window)?;
-        // Client surfaces and popups first (popups may extend past the frame).
-        if let Some((surface, sloc)) = entry
-            .window
-            .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
-        {
-            return Some(Under::Surface(surface, (sloc + loc).to_f64()));
+        let geometry = crate::render::WindowGeometry::new(
+            entry,
+            rest,
+            &state.wm,
+            state.resizing.as_ref(),
+            state.motion,
+            now,
+        );
+        let point = geometry.surface_point(pos, entry);
+        let surface_at = |kind| {
+            entry
+                .window
+                .surface_under(point, kind)
+                .map(|(surface, loc)| Under::Surface(surface, pos - point + loc.to_f64()))
+        };
+        let subsurfaces = WindowSurfaceType::SUBSURFACE;
+        if let Some(hit) = surface_at(WindowSurfaceType::POPUP | subsurfaces) {
+            return Some(hit);
         }
-        if entry.insets(&state.wm) != crate::frame::Insets::NONE {
-            let resizable = !state
-                .wm
-                .get(id)
-                .is_some_and(|w| w.maximized || w.fullscreen);
-            if let Some(part) = frame::hit_test(
-                rest.w,
-                rest.h,
-                pos.x.floor() as i32 - rest.x,
-                pos.y.floor() as i32 - rest.y,
-                resizable,
-            ) {
-                if part != FramePart::Client {
-                    return Some(Under::Frame(id.to_owned(), part));
-                }
-            }
+        let resizable = state.wm.can_drag(id) && !state.wm.get(id).is_some_and(|w| w.maximized);
+        let frame_hit = geometry.frame_hit(pos, resizable);
+        if let Some(part @ FramePart::Button(_)) = frame_hit {
+            return Some(Under::Frame(id.to_owned(), part));
+        }
+        if let Some(hit) = surface_at(WindowSurfaceType::TOPLEVEL | subsurfaces) {
+            return Some(hit);
+        }
+        if let Some(part) = frame_hit.filter(|part| *part != FramePart::Client) {
+            return Some(Under::Frame(id.to_owned(), part));
         }
     }
     layer_hit(&[Layer::Bottom, Layer::Background])
 }
 
+// Called after `under` finds no input target. A client may exclude visible
+// pixels (including CSD edges) from its input region.
+fn empty_desktop_at(state: &State, pos: Point<f64, Logical>) -> bool {
+    if state.core.is_none() || state.switcher.is_some() || crate::core_shell::covers(state, pos) {
+        return false;
+    }
+    let Some(output) = state.output.as_ref() else {
+        return false;
+    };
+    let Some(output_geo) = state.space.output_geometry(output) else {
+        return false;
+    };
+    if !output_geo.to_f64().contains(pos) {
+        return false;
+    }
+    let map = layer_map_for_output(output);
+    if [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background]
+        .into_iter()
+        .any(|layer| {
+            map.layer_under(layer, pos - output_geo.loc.to_f64())
+                .is_some()
+        })
+    {
+        return false;
+    }
+    let now = state.now();
+    !state.windows.iter().any(|entry| {
+        let Some(rest) = entry.rest.filter(|_| entry.shown) else {
+            return false;
+        };
+        let geometry = crate::render::WindowGeometry::new(
+            entry,
+            rest,
+            &state.wm,
+            state.resizing.as_ref(),
+            state.motion,
+            now,
+        );
+        geometry.frame_hit(pos, false).is_some()
+            || entry
+                .window
+                .bbox_with_popups()
+                .to_f64()
+                .contains(geometry.surface_point(pos, entry))
+    })
+}
+
 fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     state.pointer_location = pos;
+    crate::core_shell::motion(state, pos);
     let serial = SERIAL_COUNTER.next_serial();
     let hit = under(state, pos);
     // Title-bar button hover.
@@ -487,7 +664,7 @@ fn on_motion(state: &mut State, pos: Point<f64, Logical>, time: u32) {
     if state.frame_cursor != cursor {
         state.frame_cursor = cursor;
     }
-    if state.software_cursor {
+    if state.software_cursor || state.snap_panel.is_some() || state.overview {
         state.needs_redraw = true;
     }
     let focus = match hit {
@@ -516,6 +693,34 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
     let button_state = event.state();
     let time = Event::time_msec(&event);
     state.lone_super = None;
+    if button_state == ButtonState::Released && crate::core_shell::button_release(state, button) {
+        return;
+    }
+    if button_state == ButtonState::Released && state.snap_release == Some(button) {
+        state.snap_release = None;
+        return;
+    }
+    if !state.locked && state.snap_panel.is_some() && button_state == ButtonState::Pressed {
+        state.snap_release = Some(button);
+        crate::render::snap_ui::click(state, button == BTN_LEFT);
+        return;
+    }
+    if state.workspace_slide.is_some() && !state.locked {
+        return;
+    }
+    if !state.locked
+        && !state.overview
+        && button_state == ButtonState::Pressed
+        && crate::core_shell::button_press(state, button)
+    {
+        return;
+    }
+    if state.overview && !state.locked {
+        if button == BTN_LEFT {
+            crate::render::overview::click(state, button_state == ButtonState::Pressed);
+        }
+        return;
+    }
     let pointer = state.pointer.clone();
 
     // A surface may have appeared under a pointer that has not moved since
@@ -589,6 +794,11 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
         match under(state, state.pointer_location) {
             Some(Under::Frame(id, part)) => {
                 state.activate_window(&id);
+                if button == BTN_RIGHT && matches!(part, FramePart::Button(Button::Maximize)) {
+                    state.snap_release = Some(button);
+                    crate::render::snap_ui::open(state, id);
+                    return;
+                }
                 if button == BTN_LEFT {
                     match part {
                         FramePart::Title => {
@@ -657,22 +867,31 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
                     focus_layer_if_interactive(state, &root, serial);
                 }
             }
-            None => {}
+            None => {
+                if button == BTN_RIGHT
+                    && empty_desktop_at(state, state.pointer_location)
+                    && crate::core_shell::open_desktop_menu(state, button)
+                {
+                    return;
+                }
+            }
         }
     }
 
     if button_state == ButtonState::Released && button == BTN_LEFT {
         // Title-bar button release: act if still over the pressed button.
+        let hit = under(state, state.pointer_location);
         let mut act = None;
         for entry in &mut state.windows {
-            if let (Some(p), Some(id)) = (entry.pressed.take(), entry.id.clone()) {
-                if entry.hovered == Some(p) {
-                    act = Some((id, p));
+            let pressed = entry.pressed.take();
+            if let Some(Under::Frame(id, FramePart::Button(button))) = &hit {
+                if pressed == Some(*button) && entry.id.as_ref() == Some(id) {
+                    act = Some((id.clone(), *button));
                 }
             }
         }
+        state.refresh_titles();
         if let Some((id, b)) = act {
-            state.refresh_titles();
             match b {
                 Button::Minimize => {
                     state.minimize_window(&id);
@@ -685,8 +904,6 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
                     state.close_window(&id);
                 }
             }
-        } else {
-            state.refresh_titles();
         }
     }
 
@@ -708,7 +925,19 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
 }
 
 fn on_axis<B: InputBackend>(state: &mut State, event: B::PointerAxisEvent) {
+    if state.overview && !state.locked {
+        return;
+    }
     let source = event.source();
+    if !state.locked {
+        let dy = event
+            .amount(Axis::Vertical)
+            .or_else(|| event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0))
+            .unwrap_or(0.0);
+        if dy != 0.0 && crate::core_shell::axis(state, dy * 2.0) {
+            return;
+        }
+    }
     let mut frame = AxisFrame::new(Event::time_msec(&event)).source(source);
     for axis in [Axis::Horizontal, Axis::Vertical] {
         let amount = event
@@ -752,11 +981,14 @@ fn root_surface(surface: &WlSurface) -> WlSurface {
 }
 
 fn focus_layer_if_interactive(state: &mut State, surface: &WlSurface, serial: Serial) {
-    let interactive = state.outputs.iter().any(|output| {
-        let map = layer_map_for_output(output);
+    let Some(output) = state.output.clone() else {
+        return;
+    };
+    let interactive = {
+        let map = layer_map_for_output(&output);
         map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
             .is_some_and(|l| l.cached_state().keyboard_interactivity != KeyboardInteractivity::None)
-    });
+    };
     if interactive {
         let keyboard = state.seat.get_keyboard().expect("keyboard");
         keyboard.set_focus(state, Some(surface.clone()), serial);
@@ -768,6 +1000,9 @@ fn focus_layer_if_interactive(state: &mut State, surface: &WlSurface, serial: Se
 /// Start an interactive move of window `id` (title bar drag or client
 /// `xdg_toplevel.move`).
 pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Serial) {
+    if !state.wm.can_drag(id) {
+        return;
+    }
     let Some(pointer) = seat.get_pointer() else {
         return;
     };
@@ -785,18 +1020,18 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
     let Some(managed) = state.wm.get(id).cloned() else {
         return;
     };
-    // Dragging a maximised or tiled window restores its stacking size under
-    // the pointer, keeping the grab point proportionally.
-    let p = start_data.location;
-    let restore_size = managed.restore.filter(|_| !managed.maximized);
-    let start = if managed.maximized || state.wm.is_tiled(id) || restore_size.is_some() {
-        let rel = ((p.x - rest.x as f64) / rest.w.max(1) as f64).clamp(0.0, 1.0);
-        let s = restore_size.unwrap_or(managed.stacking);
+    // A maximized window may itself have been snapped. Prefer the
+    // original free size in that case. A click alone must not detach it.
+    let start = if managed.maximized || managed.restore.is_some() {
+        let p = start_data.location;
+        let free = managed.restore.unwrap_or(managed.stacking);
+        let rel = ((p.x - f64::from(rest.x)) / f64::from(rest.w.max(1))).clamp(0.0, 1.0);
+        let grip_y = (p.y - f64::from(rest.y)).clamp(0.0, f64::from(free.h.max(1) - 1));
         Rect::new(
-            (p.x - s.w as f64 * rel) as i32,
-            (p.y - (p.y - rest.y as f64).min(frame::TITLE_H as f64 / 2.0)) as i32,
-            s.w,
-            s.h,
+            (p.x - f64::from(free.w) * rel).round() as i32,
+            (p.y - grip_y).round() as i32,
+            free.w,
+            free.h,
         )
     } else {
         rest
@@ -805,19 +1040,9 @@ pub fn start_move(state: &mut State, seat: &Seat<State>, id: &str, serial: Seria
         start_data,
         id: id.to_owned(),
         start,
+        moved: false,
     };
     pointer.set_grab(state, grab, serial, Focus::Clear);
-}
-
-/// Snap zone for a drag drop: halves left/right, quarters in the corners,
-/// top edge = maximise. The bottom edge (the taskbar) does not snap.
-pub fn drag_zone(p: (i32, i32), work_area: Rect) -> Option<glaze_wm::SnapZone> {
-    use glaze_wm::SnapZone;
-    match detect_zone(p, work_area)? {
-        SnapZone::TopHalf => Some(SnapZone::Maximize),
-        SnapZone::BottomHalf => None,
-        z => Some(z),
-    }
 }
 
 fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
@@ -832,12 +1057,7 @@ fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
         state.snap_preview = None;
         return;
     };
-    let area = state.wm.work_area();
-    let target = if zone == glaze_wm::SnapZone::Maximize {
-        area
-    } else {
-        glaze_wm::geometry::snap_zone(zone, area, crate::wm::SNAP_GAP)
-    };
+    let target = state.wm.snap_target(id, zone);
     let now = state.now();
     // Grow from the previous preview, or out of the dragged window.
     let from = match &state.snap_preview {
@@ -856,6 +1076,9 @@ fn update_snap_preview(state: &mut State, id: &str, window_rect: Rect) {
 
 /// Start an interactive resize.
 pub fn start_resize(state: &mut State, seat: &Seat<State>, id: &str, edges: Edges, serial: Serial) {
+    if !state.wm.can_drag(id) {
+        return;
+    }
     let Some(pointer) = seat.get_pointer() else {
         return;
     };
@@ -877,6 +1100,7 @@ pub fn start_resize(state: &mut State, seat: &Seat<State>, id: &str, edges: Edge
 }
 
 pub struct MoveGrab {
+    moved: bool,
     start_data: GrabStartData<State>,
     id: String,
     start: Rect,
@@ -993,9 +1217,19 @@ impl PointerGrab<State> for MoveGrab {
         event: &MotionEvent,
     ) {
         data.pointer_location = event.location;
+        if !data.wm.can_drag(&self.id) {
+            data.frame_cursor = None;
+            data.snap_preview = None;
+            data.resizing = None;
+            handle.motion(data, None, event);
+            return;
+        }
         data.frame_cursor = Some(CursorIcon::Grabbing);
         handle.motion(data, None, event);
         let delta = event.location - self.start_data.location;
+        if !self.moved && delta.x.hypot(delta.y) < 3.0 {
+            return;
+        }
         let rect = Rect::new(
             self.start.x + delta.x.round() as i32,
             self.start.y + delta.y.round() as i32,
@@ -1003,7 +1237,32 @@ impl PointerGrab<State> for MoveGrab {
             self.start.h,
         );
         let rect = data.wm.clamp_move(rect);
-        data.wm.set_stacking_geometry(&self.id, rect);
+        let Some(i) = data.entry_for_id(&self.id) else {
+            return;
+        };
+        let now = data.now();
+        let entry = &mut data.windows[i];
+        if !self.moved {
+            self.moved = true;
+            data.last_title_click = None;
+            // Pick up a snap still in flight at its current visual bounds.
+            let source = entry
+                .anim
+                .filter(|a| !a.is_done(now))
+                .map(|a| a.sample(now).rect)
+                .unwrap_or_else(|| RectF::from(entry.rest.unwrap_or(self.start)));
+            if source.w != f64::from(rect.w) || source.h != f64::from(rect.h) {
+                let from = source.shifted(delta.x, delta.y);
+                let anim = WindowAnim::unsnap(from, rect, now, &data.motion);
+                entry.start_resize(anim, entry.insets(&data.wm), data.backend.as_mut(), now);
+            } else {
+                entry.anim = None;
+                entry.morph = None;
+            }
+        } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
+            anim.follow_drag(rect);
+        }
+        data.wm.drag_geometry(&self.id, rect);
         data.apply_layout(false);
         update_snap_preview(data, &self.id, rect);
     }
@@ -1019,10 +1278,13 @@ impl PointerGrab<State> for MoveGrab {
             // Drop onto an edge or corner: snap there (Win7-style Aero snap).
             let p = data.pointer_location;
             data.snap_preview = None;
-            if let Some(zone) = drag_zone((p.x as i32, p.y as i32), data.wm.work_area()) {
+            if let Some(zone) = drag_zone((p.x as i32, p.y as i32), data.wm.work_area())
+                .filter(|_| self.moved && data.wm.can_drag(&self.id))
+            {
                 info!(id = %self.id, ?zone, "drag snap");
                 data.wm.snap(&self.id, zone);
                 data.apply_layout(true);
+                crate::render::snap_ui::assist(data, &self.id, zone);
             }
             data.frame_cursor = None;
             data.needs_redraw = true;
@@ -1030,11 +1292,7 @@ impl PointerGrab<State> for MoveGrab {
         }
     }
 
-    fn unset(&mut self, data: &mut State) {
-        data.snap_preview = None;
-        data.frame_cursor = None;
-        data.needs_redraw = true;
-    }
+    fn unset(&mut self, _data: &mut State) {}
 
     passthrough_gestures!();
 }
@@ -1048,6 +1306,13 @@ impl PointerGrab<State> for ResizeGrab {
         event: &MotionEvent,
     ) {
         data.pointer_location = event.location;
+        if !data.wm.can_drag(&self.id) {
+            data.frame_cursor = None;
+            data.snap_preview = None;
+            data.resizing = None;
+            handle.motion(data, None, event);
+            return;
+        }
         data.frame_cursor = Some(resize_cursor(self.edges));
         data.resizing = Some((self.id.clone(), self.edges));
         handle.motion(data, None, event);
@@ -1071,8 +1336,7 @@ impl PointerGrab<State> for ResizeGrab {
         if self.edges.bottom {
             h = (s.h + dy).max(MIN_OUTER_H);
         }
-        data.wm
-            .set_stacking_geometry(&self.id, Rect::new(x, y, w, h));
+        data.wm.drag_geometry(&self.id, Rect::new(x, y, w, h));
         data.apply_layout(false);
     }
 
@@ -1091,11 +1355,7 @@ impl PointerGrab<State> for ResizeGrab {
         }
     }
 
-    fn unset(&mut self, data: &mut State) {
-        data.resizing = None;
-        data.frame_cursor = None;
-        data.needs_redraw = true;
-    }
+    fn unset(&mut self, _data: &mut State) {}
 
     passthrough_gestures!();
 }
@@ -1259,6 +1519,9 @@ pub fn inject(
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     let time = ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000;
     match ev.action.as_str() {
+        "swipe-begin" => swipe_begin(state, ev.code.unwrap_or(3)),
+        "swipe-update" => swipe_update(state, (ev.x, ev.y).into()),
+        "swipe-end" => swipe_end(state, ev.pressed),
         "probe" => return Ok(probe(state, (ev.x, ev.y).into())),
         "motion" => on_motion(state, (ev.x, ev.y).into(), (time / 1000) as u32),
         "button" => on_button::<TestBackend>(

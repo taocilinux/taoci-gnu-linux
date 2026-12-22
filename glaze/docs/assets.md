@@ -103,60 +103,24 @@ as normal SVGs with `color` set, for example by rendering with librsvg and a
 `color:` stylesheet. Another option is a small loader that substitutes `currentColor`. The existing
 `assets/icons/glaze-*-symbolic.svg` files were not touched.
 
-## 3. Taoci brand kit (`$HOME/fedeos/brand/taoci/`)
+## 3. Taoci brand kit (`brand/taoci/`)
 
-Generators: `brand/gen_taoci_logo.py` (symbols, lockups, splash stills) and
-`brand/gen_taoci_icons.py` (favicon, app and web icons). Before them, run the
-logo-design skill's `export_variants.py … --web-icons --out-dir web` for the
-one-colour SVG variants.
+The logo is the brush mark. The first geometric set (nested arches, its
+generators and review sheets) was retired and is no longer in the repo.
 
 | File | Use |
 |---|---|
-| `taoci-symbol.svg`, `-on-dark`, `-mono-black`, `-mono-white` | master symbol (32 px and up) |
-| `taoci-symbol-small*.svg` | **16 px cut**, pixel-snapped on a 16-unit grid (use at 16 and 32 px) |
-| `taoci-lockup*.svg` | symbol + "taoci" |
-| `taoci-lockup-full*.svg` | symbol + "taoci" + "GNU/Linux", all paths, no live text |
-| `taoci-lockup-stacked*.svg` | stacked full name, for narrow spaces |
-| `web/` | `favicon.svg` (dark-mode aware), `favicon.ico`, 16/32/48 PNGs, apple-touch, 192/512, maskable, `site.webmanifest`, `head-snippet.html` |
-| `app-icon/taoci-<n>.png` | 16-512 px app icon for a hicolor theme (16 uses the small cut) |
-| `taoci-boot-animated-{dark,light}.svg` | SMIL preview of the boot motion |
-| `review/preview.html`, `review/preview.png` | logo-design test sheet |
+| `taoci-brush-symbol.svg`, `-on-dark`, `-mono-black` | symbol |
+| `taoci-brush-lockup*.svg` | symbol + "taoci" |
+| `taoci-brush-lockup-full*.svg` | symbol + "taoci" + "GNU/Linux" |
+| `web/` | favicon, apple-touch, 192/512, maskable, `site.webmanifest`, `head-snippet.html` |
+| `app-icon/taoci-<n>.png` | 16-512 px app icon for a hicolor theme |
+| `taoci-boot-*.svg`, `taoci-boot-animated-*.svg` | boot stills and the motion preview |
 
-**Audit results** (`svg_audit.py`). The issues found were fixed:
-- the lockup's right margin was 0 and is now 28, matching the left;
-- the k arm was 1-1.5 degrees off and is now exactly 45 degrees;
-- the full lockup's N and slash diagonals were snapped to 60 and 75 degrees.
-
-Scores are now 99-100, and 98 for the extra-wide full lockup, which carries an
-advisory to also ship the stacked lockup (done).
-
-At 16 px the master's 18-unit counter smeared, so a small cut was added.
-
-**Accepted findings:**
-- terracotta on cream is 3.0:1. This is fine for a logo; never set small terracotta text on cream;
-- vertical margins of 20/28 are optical (arch mass sits low);
-- the audit's "white knockout" warning on `-on-dark` is a false positive (the cream inner arch is a separate shape, not a hole).
-
-**Clear space.** At least the outer arch's band width on every side, which is
-32/256 of the symbol height (about 1/8). For lockups, measure from the symbol.
-
-**Minimum sizes.**
-
-| Asset | Minimum |
-|---|---|
-| master symbol | 24 px |
-| small cut | 16 px |
-| `taoci-lockup` | 20 px tall |
-| full lockup | 32 px tall ("GNU/Linux" stroke is 12/256) |
-| stacked lockup | 64 px tall |
-
-**One-colour use.**
-- Use `-mono-black` / `-mono-white` (both arches the same colour; the
-  gap between them carries the shape).
-- On a terracotta background, use the white or ink mono version.
-- Never put the two-tone symbol on terracotta: the outer arch vanishes.
-- On dark, use the `-on-dark` files: the ink inner arch disappears on charcoal.
-- Do not recolour single arches, add effects, outline, rotate or stretch.
+The web and app icons put the brush mark on an ink tile (`#2B2926`), cream
+inner arch on dark. 16-32 px app icons use `web/taoci-app-icon-small.svg`, a
+tighter crop of the same tile. The boot stills centre the brush full lockup over the
+progress bar.
 
 **Fonts.** None are bundled. OFL candidates (package or bundle later with
 licence):

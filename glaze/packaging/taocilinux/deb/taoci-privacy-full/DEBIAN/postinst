@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] && { taoci-privacy apply >/dev/null 2>&1 || echo "taoci-privacy: apply failed, run 'sudo taoci-privacy apply' to see why" >&2; }
+exit 0

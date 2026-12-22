@@ -7,6 +7,10 @@ case "$1" in
         for f in /etc/issue /etc/issue.net; do
             dpkg-divert --package taoci-base --rename --divert "$f.debian" --remove "$f"
         done
+        # put Debian's message of the day back if /etc/motd is still Taoci's
+        if grep -q "^Taoci GNU/Linux is free software" /etc/motd 2>/dev/null && [ -f /usr/share/base-files/motd ]; then
+            cp /usr/share/base-files/motd /etc/motd
+        fi
         ;;
 esac
 case "$1" in

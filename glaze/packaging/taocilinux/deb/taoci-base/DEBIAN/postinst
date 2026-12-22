@@ -7,6 +7,11 @@ case "$1" in
         if [ ! -e /etc/os-release ] && [ ! -L /etc/os-release ] && [ -z "$(dpkg-divert --listpackage /etc/os-release)" ]; then
             ln -s ../usr/lib/os-release /etc/os-release
         fi
+        # Message of the day: base-files copies Debian's to /etc/motd only when it is missing, so replace it
+        # while it is still missing or Debian's untouched text; an admin's own motd stays.
+        if [ ! -e /etc/motd ] || cmp -s /etc/motd /usr/share/base-files/motd 2>/dev/null; then
+            cp /usr/share/taoci/motd /etc/motd
+        fi
         # taoci-logo (os-release LOGO=) in the hicolor theme
         if command -v gtk-update-icon-cache >/dev/null && [ -f /usr/share/icons/hicolor/index.theme ]; then
             gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
@@ -16,14 +21,10 @@ case "$1" in
         if [ -n "$2" ] && dpkg --compare-versions "$2" lt 26.12-1; then
             /usr/lib/taoci/release-sources || echo "taoci-base: could not disable the Debian archive entries; see /usr/lib/taoci/release-sources" >&2
         fi
-        # /etc/motd belongs to no package: base-files copies Debian's text there once. Replace that text only.
-        if [ ! -e /etc/motd ] || grep -qs 'Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY' /etc/motd; then
-            cp /usr/share/taoci/motd /etc/motd
-        fi
         if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
-        # 26.12-2: the journal lives in RAM (journald.conf.d/50-taoci.conf), rsyslog keeps the text logs.
+        # 26.12-3: the journal lives in RAM (journald.conf.d/50-taoci.conf), rsyslog keeps the text logs.
         # Drop the binary journals an older install wrote, and the timers Taoci has no use for.
-        if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.12-2; then
+        if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.12-3; then
             systemctl enable rsyslog.service >/dev/null 2>&1 || true
             if [ -d /run/systemd/system ]; then systemctl restart systemd-journald.service >/dev/null 2>&1 || true; fi
             if [ -d /var/log/journal ]; then find /var/log/journal -mindepth 1 -delete 2>/dev/null || true; fi

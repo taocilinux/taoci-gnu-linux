@@ -102,11 +102,8 @@ pub fn attach(
     }
     let width = (width - 16).max(1);
     let height = (height - 16).max(1);
-    if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::TwoPane
-        && width >= crate::start_pane::WIDTH
-        && height >= crate::start_pane::MIN_HEIGHT
-    {
-        return crate::start_pane::attach(button, ctx, position, height);
+    if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::TwoPane {
+        return crate::start_pane::attach(button, ctx, position, monitor);
     }
     if ctx.cfg.launcher.style == glaze_common::config::MenuStyle::Classic {
         return crate::classic_menu::attach(button, ctx, position);
@@ -324,7 +321,12 @@ impl Menu {
         self.hide_confirm();
         self.entry.set_text("");
         self.build_home();
-        self.card.set_opacity(0.0);
+        self.card
+            .set_opacity(if crate::backend::in_glaze_session() {
+                1.0
+            } else {
+                0.0
+            });
         let weak = Rc::downgrade(self);
         crate::catcher::guard(
             &self.pop,
@@ -336,6 +338,9 @@ impl Menu {
         );
         self.pop.popup();
         self.entry.grab_focus();
+        if crate::backend::in_glaze_session() {
+            return;
+        }
         let c = self.card.clone();
         self.anim.animate(
             "o",
@@ -367,6 +372,10 @@ impl Menu {
 
     fn close(self: &Rc<Self>) {
         if self.closing.replace(true) {
+            return;
+        }
+        if crate::backend::in_glaze_session() {
+            self.pop.popdown();
             return;
         }
         let pop = self.pop.clone();

@@ -1,0 +1,3 @@
+# Turned on by taoci-privacy-full. The kill switch stays off until you turn it on.
+[sandbox]
+enabled = true

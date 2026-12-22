@@ -26,8 +26,7 @@ fi
 if [ ! -s /etc/hostname ]; then echo taoci > /etc/hostname; fi
 grep -q "127.0.1.1" /etc/hosts 2>/dev/null || printf '127.0.1.1\t%s\n' "$(cat /etc/hostname)" >> /etc/hosts
 
-# 4. The taoci-base package owns os-release. Set the installed login banner.
-printf 'Taoci GNU/Linux \\n \\l\n\n' > /etc/issue
+# 4. The taoci-base package owns os-release, /etc/issue, /etc/issue.net and the motd: nothing to set here.
 
 # 5. The new user: sudo, and the Glaze session on tty1 login (skel .bash_profile execs glaze-session).
 if [ -n "$NEW_USER" ] && getent passwd "$NEW_USER" >/dev/null 2>&1; then

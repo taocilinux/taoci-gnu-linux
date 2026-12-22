@@ -39,6 +39,8 @@ USAGE: glaze-compositor [OPTIONS]
   -h, --help           this help
 
 Environment: RUST_LOG (default info), GLAZE_COMPOSITOR_SOCKET (control socket path),
+GLAZE_NESTED_SCALE (nested output scale, defaults to the parent window scale),
+GLAZE_NESTED_TOUCHPAD (optional touchpad device for live swipes in winit),
 XCURSOR_THEME / XCURSOR_SIZE (pointer on the udev backend).
 Ctrl+Alt+Backspace exits; Ctrl+Alt+F1..F12 switch VTs (udev).";
 
@@ -208,8 +210,12 @@ pub fn run() -> io::Result<()> {
     // created before anything points WAYLAND_DISPLAY at us (children get our
     // socket through `State::spawn`).
     match backend {
-        BackendKind::Udev => crate::backend::udev::init(&mut state)
-            .map_err(|e| io::Error::other(format!("session (udev/DRM) backend failed: {e}")))?,
+        BackendKind::Udev => {
+            crate::backend::udev::init(&mut state)
+                .map_err(|e| io::Error::other(format!("session (udev/DRM) backend failed: {e}")))?;
+            // Lid and sleep: only a real session has a lid and logind.
+            state.start_logind();
+        }
         _ => crate::backend::winit::init(&mut state, args.options.size.unwrap_or((1280, 800)))?,
     }
     // The Wayland socket appears only once the backend works, so a session
@@ -230,6 +236,7 @@ pub fn run() -> io::Result<()> {
         .map_err(|e| io::Error::other(e.to_string()))?;
     state.socket_name = socket_name.clone();
     crate::xwayland::start(&mut state);
+    crate::core_shell::init(&mut state);
     info!(socket = ?socket_name, "listening on the Wayland socket");
 
     match start_control_socket(&mut state) {
@@ -250,6 +257,7 @@ pub fn run() -> io::Result<()> {
             |_, _, state| {
                 state.reload_config(false);
                 state.reap_spawned_clients();
+                crate::core_shell::tick(state);
                 calloop::timer::TimeoutAction::ToDuration(Duration::from_secs(1))
             },
         )
@@ -305,6 +313,9 @@ impl ControlTarget for State {
     fn workspace_count(&self) -> u32 {
         self.wm.workspace_count()
     }
+    fn set_overview(&mut self, open: Option<bool>) -> bool {
+        crate::render::overview::set_open(self, open.unwrap_or(!self.overview))
+    }
     fn minimize(&mut self, id: &str) -> bool {
         self.minimize_window(id)
     }
@@ -348,6 +359,9 @@ impl ControlTarget for State {
     fn outputs(&self) -> serde_json::Value {
         match &self.backend {
             Some(crate::backend::BackendData::Udev(_)) => crate::backend::udev::outputs_json(self),
+            Some(crate::backend::BackendData::Winit(_)) => {
+                crate::backend::winit::outputs_json(self)
+            }
             _ => serde_json::json!([]),
         }
     }
@@ -360,6 +374,9 @@ impl ControlTarget for State {
         match &self.backend {
             Some(crate::backend::BackendData::Udev(_)) => {
                 crate::backend::udev::set_output(self, name, setting, save)
+            }
+            Some(crate::backend::BackendData::Winit(_)) => {
+                crate::backend::winit::set_output(self, name, setting, save)
             }
             _ => Err("this backend cannot change outputs".into()),
         }
@@ -450,27 +467,22 @@ fn add_control_client(state: &mut State, stream: UnixStream) {
     if stream.set_nonblocking(true).is_err() {
         return;
     }
-    const MAX_CONTROL_BUF: usize = 64 * 1024;
     let mut buf: Vec<u8> = Vec::new();
     let res = state.loop_handle.insert_source(
         Generic::new(stream, Interest::READ, Mode::Level),
         move |_, stream, state: &mut State| {
             let s: &UnixStream = stream;
             let mut chunk = [0u8; 4096];
-            let mut closed = false;
-            loop {
+            let mut eof = false;
+            // Bound work per event-loop iteration. Level-triggered polling
+            // will resume a busy client without starving the next frame.
+            for _ in 0..8 {
                 match (&*s).read(&mut chunk) {
                     Ok(0) => {
-                        closed = true;
+                        eof = true;
                         break;
                     }
-                    Ok(n) => {
-                        if buf.len() + n > MAX_CONTROL_BUF {
-                            warn!("control client buffer overflow; disconnecting");
-                            return Ok(PostAction::Remove);
-                        }
-                        buf.extend_from_slice(&chunk[..n]);
-                    }
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(_) => return Ok(PostAction::Remove),
                 }
@@ -506,26 +518,16 @@ fn add_control_client(state: &mut State, stream: UnixStream) {
                 }
                 let mut out = reply.to_string();
                 out.push('\n');
-                let bytes = out.as_bytes();
-                let mut written = 0;
-                while written < bytes.len() {
-                    match (&*s).write(&bytes[written..]) {
-                        Ok(0) => return Ok(PostAction::Remove),
-                        Ok(n) => written += n,
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                            warn!("control client write would block; disconnecting");
-                            return Ok(PostAction::Remove);
-                        }
-                        Err(_) => return Ok(PostAction::Remove),
-                    }
+                // Never block the render loop. Disconnect a stalled peer
+                // instead of appending another reply after a partial line.
+                if (&*s).write_all(out.as_bytes()).is_err() {
+                    return Ok(PostAction::Remove);
                 }
             }
-            if closed {
-                Ok(PostAction::Remove)
-            } else {
-                Ok(PostAction::Continue)
+            if eof || buf.len() > 1024 * 1024 {
+                return Ok(PostAction::Remove);
             }
+            Ok(PostAction::Continue)
         },
     );
     if let Err(e) = res {
