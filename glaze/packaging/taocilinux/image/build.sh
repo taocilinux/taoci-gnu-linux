@@ -43,7 +43,8 @@ TAOCI_ARCH="$ARCH" sh auto/config
 LOCK=(); [ -n "${TAOCI_NO_LOCK:-}" ] || LOCK=(flock /tmp/heavy-build.lock)
 "${LOCK[@]}" $SUDO nice -n 10 lb build 2>&1 | tee "$OUT/lb-build.log" | tail -n 40
 iso="$(ls -1 ./*.iso | head -1)"
-name="taoci-gnulinux-${ARCH}$([ "$SLIM" = 1 ] && echo -slim).iso"
+suffix=""; [ "$SLIM" = 0 ] || suffix=-slim   # not in $(...): its exit status would end the script on a full build
+name="taoci-gnulinux-${ARCH}${suffix}.iso"
 mv "$iso" "$OUT/$name"
 ( cd "$OUT" && sha256sum "$name" > "$name.sha256" )
 echo "ISO: $OUT/$name ($(du -h "$OUT/$name" | cut -f1))"
