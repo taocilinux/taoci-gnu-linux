@@ -15,6 +15,8 @@ Glaze Settings > Default apps should list the `org.taoci.*` desktop files.
 - GTK3/libadwaita Taoci apps follow gsettings `color-scheme` live, no hook needed.
 
 ## Packaging
-- `taoci-apps/build-all.sh` builds everything into /usr/local. Install `/usr/local/share/icons/Taoci` (icon theme) first.
-- Terminal needs Debian `foot-terminfo`. Files re-uses Debian's thunar archive plugin via a symlink in /usr/local/lib/thunarx-3.
-- Remove Debian's `thunar`, `foot`, `gnome-text-editor`... from packages.list once the Taoci apps are the defaults (or keep them hidden: `NoDisplay=true` override).
+- `packages/apps/build-debs.sh OUTDIR` builds one package per app plus `taoci-icon-theme` and the metapackage `taoci-apps`.
+  They install to /usr and next to Debian's thunar, foot, gnome-text-editor, gnome-calculator, gnome-system-monitor and loupe.
+- Desktop file ids are the ones from the first images, so pins and default apps keep working.
+- The first install of a package removes the copy older images left in /usr/local (`packages/apps/*/debian/usr-local.list`).
+- `taoci-apps/build-all.sh` still installs everything to /usr/local for development. Those copies hide the packages.

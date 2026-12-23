@@ -15,4 +15,5 @@ Licence: GPL-3.0-or-later (see `COPYING`); upstream copyright headers are kept. 
   (generated from `../theme/adw.css.in`, overriding libadwaita named colours) following AdwStyleManager dark.
 - GtkSourceView schemes `taoci` and `taoci-dark` (`data/styles/`, from `../tools/gen-sourceview.py`), default scheme `taoci`.
 - The upstream help pages and the old metainfo are not shipped (metainfo replaced by a minimal one).
-- Build: `meson setup build --prefix=/usr/local -Dwerror=false`; see `../build-all.sh`.
+- The gettext domain is `taoci-text`.
+- Build: `../../packages/apps/taoci-text`.
