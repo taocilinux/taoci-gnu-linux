@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+links=/var/lib/glaze-desktop/usr-local-links
+case "$1" in
+    remove)
+        for link in $(cut -d' ' -f1 "$links" 2>/dev/null) /usr/local/bin/glaze-settings; do
+            case "$(readlink "$link")" in /usr/bin/glaze-*|/usr/share/glaze) rm -f "$link" ;; esac
+        done
+        [ ! -f "$links" ] || mv "$links" "$links.removed" ;;
+    purge)
+        rm -f "$links" "$links.removed"
+        rmdir /var/lib/glaze-desktop 2>/dev/null || :
+        # Written by glaze-login-theme, whose look is gone now
+        for conf in /etc/xdg/lightdm/lightdm-gtk-greeter.conf.d/90-glaze.conf /etc/sddm.conf.d/99-glaze.conf \
+            /etc/lightdm/slick-greeter.conf /etc/greetd/regreet.toml; do
+            [ "$(head -n 1 "$conf" 2>/dev/null)" != '# Managed by Glaze login themes' ] || rm -f "$conf"
+        done ;;
+    abort-install)
+        for conf in /etc/skel/.config/glaze/sway.conf /etc/profile.d/taoci-theme.sh; do
+            [ ! -f "$conf.glaze-image" ] || mv -f "$conf.glaze-image" "$conf"
+        done ;;
+esac
+#DEBHELPER#

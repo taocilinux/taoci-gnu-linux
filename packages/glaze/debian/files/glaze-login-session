@@ -1,0 +1,20 @@
+#!/bin/sh
+# Taoci GNU/Linux: start the Glaze session. The login screen (wayland-sessions/glaze.desktop) and a text login on
+# tty1 (~/.bash_profile) both come through here, so they pick the same compositor.
+export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}"
+# virtio-gpu without virgl: software cursors are more reliable.
+export WLR_NO_HARDWARE_CURSORS=1
+# The safe graphics entry takes priority over the opt-in Xorg session.
+backend=""
+case " $(cat /proc/cmdline 2>/dev/null) " in
+    *" taoci.session=sway "*) backend=sway ;;
+    *" taoci.session=x11 "*) backend=x11 ;;
+esac
+[ -n "$backend" ] || backend="${GLAZE_BACKEND:-$(cat "$HOME/.config/glaze/session-backend" 2>/dev/null)}"
+case "$backend" in
+    x11) exec startx /usr/bin/glaze-session run --x11 -- "vt${XDG_VTNR:-1}" -keeptty >"$HOME/session.log" 2>&1 ;;
+    glaze|sway) ;;
+    *) backend=sway ;;
+esac
+exec glaze-session run --backend "$backend" >"$HOME/session.log" 2>&1
