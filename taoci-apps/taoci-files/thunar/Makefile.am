@@ -17,7 +17,7 @@ AM_CPPFLAGS =								\
 	$(PLATFORM_CPPFLAGS)
 
 bin_SCRIPTS =								\
-	thunar-settings
+	taoci-files-settings
 
 bin_PROGRAMS =								\
 	thunar
@@ -266,7 +266,7 @@ thunar_LDADD +=								\
 endif
 
 desktopdir = $(datadir)/applications
-desktop_in_files = thunar-settings.desktop.in
+desktop_in_files = org.taoci.Files.Settings.desktop.in
 desktop_DATA = $(desktop_in_files:.desktop.in=.desktop)
 %.desktop: %.desktop.in Makefile
 	$(AM_V_GEN)$(MSGFMT) --desktop --template $< -d $(top_srcdir)/po -o $@
@@ -283,7 +283,7 @@ clean-local:
 	rm -f *.core core core.* *.o *.a
 
 DISTCLEANFILES =							\
-	thunar-settings.desktop
+	org.taoci.Files.Settings.desktop
 
 if MAINTAINER_MODE
 CLEANFILES =								\
@@ -349,7 +349,7 @@ EXTRA_DIST =								\
 	thunar-dbus-service-infos.xml			\
 	thunar-marshal.list						\
 	thunar-thumbnail-frame.png				\
-	thunar-settings							\
+	taoci-files-settings							\
 	thunar.gresource.xml					\
 	$(desktop_in_files)
 

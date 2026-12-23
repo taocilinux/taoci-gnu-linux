@@ -1,0 +1,33 @@
+Source: taoci-calculator
+Section: math
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ appstream,
+ gettext,
+ libadwaita-1-dev (>= 1.6),
+ libgee-0.8-dev,
+ libglib2.0-dev,
+ libgtk-4-dev (>= 4.17),
+ libgtksourceview-5-dev (>= 5.3),
+ libmpc-dev,
+ libmpfr-dev,
+ libsoup-3.0-dev (>= 3.4),
+ libxml2-dev,
+ meson (>= 0.57),
+ valac,
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-calculator
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ taoci-icon-theme,
+Description: Taoci calculator
+ The calculator of Taoci GNU/Linux, with basic, advanced, financial,
+ programming and conversion modes, and taoci-calccmd for the terminal. A
+ fork of GNOME Calculator 48 with the Taoci theme, installable next to the
+ original.

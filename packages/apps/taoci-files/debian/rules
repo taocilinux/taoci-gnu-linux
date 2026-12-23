@@ -1,0 +1,32 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export DEB_LDFLAGS_MAINT_APPEND = -Wl,-O1 -Wl,-z,defs
+include /usr/share/dpkg/architecture.mk
+
+# libthunarx keeps its soname, Debian's Thunar plugins are linked against it. It stays out of the
+# loader's way in a private directory, which only taoci-files searches (RUNPATH).
+PRIVLIB = /usr/lib/$(DEB_HOST_MULTIARCH)/taoci-files
+D = debian/taoci-files
+
+%:
+	dh $@
+
+override_dh_autoreconf:
+	dh_autoreconf xdt-autogen
+
+override_dh_auto_configure:
+	dh_auto_configure -- --enable-maintainer-mode --libdir=$(PRIVLIB) \
+		--with-thunarx-dirs=$(PRIVLIB)/thunarx-3:/usr/lib/$(DEB_HOST_MULTIARCH)/thunarx-3 \
+		--program-transform-name='s/^thunar$$/taoci-files/' \
+		--disable-gtk-doc --disable-introspection --disable-static --disable-tpa-plugin
+
+execute_after_dh_auto_install:
+	find $(D) -name '*.la' -delete
+	rm -rf $(D)/usr/include $(D)$(PRIVLIB)/pkgconfig $(D)$(PRIVLIB)/libthunarx-3.so $(D)/usr/bin/Thunar
+	rm -rf $(D)/usr/share/doc/taoci-files/README.gtkrc
+
+override_dh_makeshlibs:
+	dh_makeshlibs -X$(PRIVLIB)
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(CURDIR)/$(D)$(PRIVLIB)

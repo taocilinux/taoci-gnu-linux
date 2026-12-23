@@ -52,14 +52,10 @@ app_text()       { step "Taoci Text (GNOME Text Editor 48.3 fork)"; build_meson 
 app_calculator() { step "Taoci Calculator (GNOME Calculator 48.1 fork)"; build_meson taoci-calculator -Ddoc=false; $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; $SUDO ldconfig; }
 app_monitor()    { step "Taoci Monitor (GNOME System Monitor 48.1 fork)"; build_meson taoci-monitor; $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; }
 app_viewer()     { step "Taoci Viewer (Loupe 48.1 fork, Rust: needs cargo >= 1.80 and crates.io access)"
-  # The repo ships the patch scripts, not the Loupe tree: fetch the pinned upstream tag and apply them.
-  local src="$BUILD/loupe"; rm -rf "$src" "$BUILD/b-viewer"
-  git clone -q --depth 1 --branch 48.1 https://gitlab.gnome.org/GNOME/loupe.git "$src"
-  ( cd "$src" && python3 "$HERE/tools/rebrand-gnome.py" . org.gnome.Loupe org.taoci.Viewer ZZnoZZ ZZ "Image Viewer" "Taoci Viewer" >/dev/null \
-    && python3 "$HERE/tools/patch-viewer.py" . \
-    && python3 "$HERE/tools/gen-css.py" "$HERE/theme/adw.css.in" data/taoci-light.css data/taoci-dark.css \
-    && cp "$HERE/icons/org.taoci.Viewer.svg" data/icons/hicolor/scalable/apps/org.taoci.Viewer.svg \
-    && PATH="$HOME/.cargo/bin:$PATH" meson setup "$BUILD/b-viewer" --prefix=$PREFIX --buildtype=release \
+  # The repo ships the patch scripts, not the Loupe tree: tools/viewer-source.sh fetches and patches it.
+  local src="$BUILD/loupe"; rm -rf "$BUILD/b-viewer"
+  "$HERE/tools/viewer-source.sh" "$src"
+  ( cd "$src" && PATH="$HOME/.cargo/bin:$PATH" meson setup "$BUILD/b-viewer" --prefix=$PREFIX --buildtype=release \
     && PATH="$HOME/.cargo/bin:$PATH" ninja -C "$BUILD/b-viewer" -j"$JOBS" && $SUDO env PATH="$HOME/.cargo/bin:$PATH" ninja -C "$BUILD/b-viewer" install )
   $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; rm -rf "$src" "$BUILD/b-viewer"; }
 app_store() {

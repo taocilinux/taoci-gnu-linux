@@ -1,0 +1,18 @@
+Source: taoci-icon-theme
+Section: x11
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-icon-theme
+Architecture: all
+Depends:
+ ${misc:Depends},
+ adwaita-icon-theme,
+ hicolor-icon-theme,
+Description: Taoci icon theme for folders and places
+ Flat paper icons for folders, places, common file types and devices,
+ used by the Taoci apps. Everything else falls back to Adwaita.

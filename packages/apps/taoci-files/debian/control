@@ -1,0 +1,53 @@
+Source: taoci-files
+Section: utils
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ gettext,
+ libexif-dev,
+ libexo-2-dev (>= 4.19.0),
+ libglib2.0-dev (>= 2.72),
+ libglib2.0-dev-bin,
+ libgtk-3-dev,
+ libgudev-1.0-dev,
+ libjpeg-dev,
+ libnotify-dev,
+ libpcre2-dev,
+ libtool,
+ libxfce4ui-2-dev (>= 4.17.6),
+ libxfce4util-dev (>= 4.17.2),
+ libxfconf-0-dev,
+ gtk-doc-tools,
+ gobject-introspection,
+ libgirepository1.0-dev,
+ xfce4-dev-tools,
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-files
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ desktop-file-utils,
+ exo-utils,
+ gsettings-desktop-schemas,
+ shared-mime-info,
+ taoci-icon-theme,
+Recommends:
+ dbus-user-session | default-dbus-session-bus | dbus-session-bus,
+ fonts-inter,
+ gvfs,
+ gvfs-backends,
+ thunar-archive-plugin,
+ thunar-volman,
+ udisks2,
+ xdg-user-dirs,
+Suggests:
+ tumbler,
+Description: Taoci file manager
+ The file manager of Taoci GNU/Linux: tabs, split view, search, bulk
+ rename, custom actions and removable media. A fork of Xfce's Thunar 4.20
+ with its own name, configuration directory and theme, installable next to
+ Debian's thunar. Thunar plugins such as thunar-archive-plugin work in it.

@@ -1,0 +1,9 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	dh_auto_configure -- -Dwerror=false -Ddocs=disabled -Dthemes=false -Dtests=true \
+		-Dterminfo=disabled -Ddefault-terminfo=foot
