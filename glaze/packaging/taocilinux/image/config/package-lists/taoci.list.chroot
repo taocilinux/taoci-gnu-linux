@@ -8,6 +8,8 @@ papers
 file-roller
 gvfs
 gvfs-backends
+# tells phones apart from other USB devices (gvfs asks it)
+libmtp-runtime
 udisks2
 ntfs-3g
 7zip
@@ -18,6 +20,8 @@ htop
 fastfetch
 # --- audio, network, bluetooth, power ---
 pipewire-audio
+# realtime priority for PipeWire
+rtkit
 wireplumber
 pavucontrol
 network-manager
@@ -34,6 +38,8 @@ xdg-desktop-portal
 xdg-desktop-portal-gtk
 xdg-desktop-portal-wlr
 xdg-user-dirs
+# accessibility bus: the screen reader option of the login screen needs it
+at-spi2-core
 mate-polkit
 pkexec
 dbus-user-session
