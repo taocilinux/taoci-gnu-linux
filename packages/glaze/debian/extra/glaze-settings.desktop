@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Glaze Settings
+Comment=Configure Glaze Desktop
+Exec=/usr/bin/glaze-settings
+TryExec=/usr/bin/glaze-settings
+Icon=glaze-settings
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=glaze;settings;appearance;panel;

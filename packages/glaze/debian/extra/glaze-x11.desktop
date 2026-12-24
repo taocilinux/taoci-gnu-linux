@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Glaze (X11)
+Comment=Glaze Desktop on Xorg
+Exec=/usr/bin/glaze-session run --x11
+TryExec=/usr/bin/glaze-x11
+DesktopNames=Glaze
