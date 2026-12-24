@@ -1,5 +1,16 @@
 #!/bin/sh
 set -e
+# The admin's own versions of files in /etc, set aside by preinst (upgrades from before 26.12-4).
+old=/var/lib/taoci/old-etc/taoci-tuning
+if [ "$1" = configure ] && [ -d "$old" ]; then
+    for f in $(cat "$old/edited" 2>/dev/null); do
+        cmp -s "/$f" "$old/$f" || cp -p "/$f" "/$f.dpkg-dist"
+        cp -p "$old/$f" "/$f"
+        echo "taoci-tuning: kept your changed /$f (Taoci's version: /$f.dpkg-dist)" >&2
+    done
+    for f in $(cat "$old/deleted" 2>/dev/null); do rm -f "/$f"; done
+    rm -rf "$old"; rmdir "${old%/*}" 2>/dev/null || true
+fi
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     systemd-sysctl /usr/lib/sysctl.d/61-taoci-tuning.conf >/dev/null 2>&1 || true
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/taoci-tuning.conf >/dev/null 2>&1 || true

@@ -7,6 +7,8 @@ ConditionPathExists=/usr/bin/flatpak
 
 [Service]
 Type=oneshot
+# Offline: skip this run instead of failing it.
+ExecCondition=/bin/sh -c 'command -v nm-online >/dev/null || exit 0; exec nm-online -q -x'
 ExecStart=/usr/bin/flatpak update --system --noninteractive --assumeyes
 ExecStartPost=-/usr/bin/flatpak uninstall --system --unused --noninteractive --assumeyes
 Nice=19

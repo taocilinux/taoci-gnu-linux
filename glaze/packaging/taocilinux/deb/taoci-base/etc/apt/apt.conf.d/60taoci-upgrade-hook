@@ -1,0 +1,5 @@
+// Taoci: after "apt upgrade" (or full-upgrade) in a terminal, update the Flatpak apps in the background too.
+// Only the apt command runs this, not apt-get, unattended-upgrades or the update manager.
+Binary::apt::AptCli::Hooks::Upgrade {
+  "[ ! -x /usr/lib/taoci/apt-upgrade-hook ] || exec /usr/lib/taoci/apt-upgrade-hook";
+};
