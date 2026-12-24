@@ -3,7 +3,7 @@
 | Topic | Decision |
 |---|---|
 | Repo layout | One local git repo (`taoci-apps`, no remote). Each fork is a plain source tree (upstream `.git` dropped) with `NOTICE-TAOCI.md` stating upstream, tag and commit. Shared pieces: `theme/` (CSS templates + loaders), `tools/` (generators, patch scripts), `icons/` (app icons), `icon-theme/Taoci` (folder/place icon theme, inherits Adwaita), `etc/`. |
-| Pinned upstream | The tag matching Debian trixie's packaged version: Thunar 4.20.2, foot 1.21.0, GNOME Text Editor 48.3. |
+| Pinned upstream | The tag matching Debian trixie's packaged version, with later fixes merged in for Files: Thunar 4.20.11, foot 1.21.0, GNOME Text Editor 48.3. |
 | Install | Built in the VM with the upstream build system into `/usr/local` (never touches Debian packages). Binaries `taoci-files`, `taoci-terminal`, `taoci-text`, ...; ids `org.taoci.<Name>`. |
 | Names | Product names "Taoci Files/Terminal/Text/Viewer/Calculator/Monitor/Store"; no GNOME/Xfce in names; About dialogs say "Based on X <version>". Translations of changed strings fall back to English. |
 | Theme tokens | Light: bg #FAF9F5, raised #FCFBF7, panel #F5F2EA, hairline #CFC6B4, ink #2B2926, muted #6B665C, accent #D97757 (dark text #2B1A12), selection #F2D5C6. Dark: bg #2B2926, raised #33302C, sunken #24221F, hairline #4A4640, ink #F3EFE6, muted #B3AC9F, selection #584035. Single source: `tools/gen-css.py`. |

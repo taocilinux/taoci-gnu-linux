@@ -4,7 +4,7 @@ Forked, rebranded and themed essential apps for Taoci GNU/Linux.
 
 | App | Directory | Upstream | Licence |
 |---|---|---|---|
-| Taoci Files | `taoci-files` | Thunar 4.20.2 (Xfce) | GPL-2.0-or-later |
+| Taoci Files | `taoci-files` | Thunar 4.20.11 (Xfce) | GPL-2.0-or-later |
 | Taoci Terminal | `taoci-terminal` | foot 1.21.0 | MIT |
 | Taoci Text | `taoci-text` | GNOME Text Editor 48.3 | GPL-3.0-or-later |
 | Taoci Calculator | `taoci-calculator` | GNOME Calculator 48.1 | GPL-3.0-or-later |

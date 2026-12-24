@@ -11,7 +11,8 @@
 #
 # Version: <VERSION_ID>.<UTC time of the newest commit that touched the package's sources>. A merge counts with
 # its own time, so a branch that sat for a while still gets a higher version.
-# Environment: TAOCI_DOCKER, TAOCI_APPS_IMAGE (image name, default taoci-apps-builder).
+# Environment: TAOCI_DOCKER, TAOCI_ARCH (amd64 or arm64, default amd64), TAOCI_APPS_IMAGE (image name, default
+# taoci-apps-builder).
 set -euo pipefail
 
 ALL=(taoci-icon-theme taoci-files taoci-terminal taoci-text taoci-calculator taoci-monitor taoci-viewer
@@ -19,7 +20,7 @@ ALL=(taoci-icon-theme taoci-files taoci-terminal taoci-text taoci-calculator tao
 
 if [ "${1:-}" != --in-container ]; then
   HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
-  DOCKER="${TAOCI_DOCKER:-docker}"; IMAGE="${TAOCI_APPS_IMAGE:-taoci-apps-builder}"
+  DOCKER="${TAOCI_DOCKER:-docker}"; ARCH="${TAOCI_ARCH:-amd64}"; IMAGE="${TAOCI_APPS_IMAGE:-taoci-apps-builder}"
   BASE=glaze/packaging/taocilinux/deb/taoci-base
   git() { command git -C "$ROOT" "$@"; }
   [ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "build-debs: shallow clone, commit times are needed for the versions" >&2; exit 1; }
@@ -62,11 +63,11 @@ if [ "${1:-}" != --in-container ]; then
   for p in "${ALL[@]}"; do install -Dm644 "$W/tree/packages/apps/$p/debian/control" "$W/image/control/$p/debian/control"; done
   stamp="$(for s in "$release" "$release-updates" "$release-security"; do
              curl -fsS --retry 3 "https://repo.taocilinux.org/taoci/dists/$s/InRelease"; done | sha256sum | cut -c1-16)"
-  "$DOCKER" build --platform linux/amd64 --build-arg REL="$release" --build-arg STAMP="$stamp" -t "$IMAGE:$release" "$W/image"
+  "$DOCKER" build --platform "linux/$ARCH" --build-arg REL="$release" --build-arg STAMP="$stamp" -t "$IMAGE:$release-$ARCH" "$W/image"
 
-  "$DOCKER" run --rm --platform linux/amd64 -v "$W/tree":/tree:ro -v "$OUT":/out \
+  "$DOCKER" run --rm --platform "linux/$ARCH" -v "$W/tree":/tree:ro -v "$OUT":/out \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-    "$IMAGE:$release" bash /tree/packages/apps/build-debs.sh --in-container "${want[@]}"
+    "$IMAGE:$release-$ARCH" bash /tree/packages/apps/build-debs.sh --in-container "${want[@]}"
   exit 0
 fi
 

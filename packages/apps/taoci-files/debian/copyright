@@ -2,7 +2,8 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Thunar
 Source: https://gitlab.xfce.org/xfce/thunar
 Comment:
- Taoci Files is a fork of Thunar 4.20.2 (commit 11a519f8b40c2bd965fdc0b8e32d76d36b96ee7e).
+ Taoci Files is a fork of Thunar 4.20.2 (commit 11a519f8b40c2bd965fdc0b8e32d76d36b96ee7e)
+ with the changes up to 4.20.11 merged in.
  The modified source is https://github.com/taocilinux/taoci-gnu-linux/tree/beta/taoci-apps/taoci-files
  and NOTICE-TAOCI.md in it lists the changes.
 

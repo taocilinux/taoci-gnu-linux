@@ -230,8 +230,9 @@ struct _ThunarFile
   /* flags for thumbnail state etc */
   ThunarFileFlags flags;
 
-  /* event source id used to rate-limit file-changed signals */
-  guint signal_changed_source_id;
+  /* event source id and variable to rate-limit file-changed signals */
+  guint    signal_changed_source_id;
+  gboolean signal_change_requested;
 
   /* Number of files in this directory (only used if this #Thunarfile is a directory) */
   /* Note that this feature was added into #ThunarFile on purpose, because having inside #ThunarFolder caused lag when
@@ -1046,7 +1047,7 @@ thunar_file_info_reload (ThunarFile   *file,
               /* drop freedesktop.org supported suffixes from themed icons, if any */
               if (!g_path_is_absolute (file->custom_icon_name))
                 {
-                  p = strrchr (file->custom_icon_name, '.');
+                  p = (gchar *) strrchr (file->custom_icon_name, '.');
                   if (g_strcmp0 (p, ".png") == 0 || g_strcmp0 (p, ".xpm") == 0 || g_strcmp0 (p, ".svg") == 0)
                     *p = '\0';
                 }
@@ -1204,6 +1205,7 @@ thunar_file_load (ThunarFile   *file,
 {
   GError    *err = NULL;
   GFileInfo *info = NULL;
+  gboolean   mounted = TRUE;
 
   _thunar_return_val_if_fail (THUNAR_IS_FILE (file), FALSE);
   _thunar_return_val_if_fail (error == NULL || *error == NULL, FALSE);
@@ -1221,12 +1223,12 @@ thunar_file_load (ThunarFile   *file,
                             G_FILE_QUERY_INFO_NONE,
                             cancellable, &err);
 
-  /* update the mounted info */
+  /* check if mounted (but do not update the file until after it has been cleared) */
   if (err != NULL
       && err->domain == G_IO_ERROR
       && err->code == G_IO_ERROR_NOT_MOUNTED)
     {
-      FLAG_UNSET (file, THUNAR_FILE_FLAG_IS_MOUNTED);
+      mounted = FALSE;
       g_clear_error (&err);
     }
 
@@ -1253,6 +1255,10 @@ thunar_file_load (ThunarFile   *file,
 
   /* update the file from the information */
   thunar_file_info_reload (file, cancellable);
+
+  /* update the mounted info */
+  if (mounted == FALSE)
+    FLAG_UNSET (file, THUNAR_FILE_FLAG_IS_MOUNTED);
 
   /* (re)insert the file into the cache */
   if (file->kind != G_FILE_TYPE_UNKNOWN)
@@ -1741,11 +1747,15 @@ thunar_file_execute (ThunarFile  *file,
     {
       /* fake the Exec line */
       escaped_location = g_shell_quote (location);
-      if (in_terminal)
-        exec = g_strconcat ("exo-open --launch TerminalEmulator ", escaped_location, " %F", NULL);
-      else
-        exec = g_strconcat (escaped_location, " %F", NULL);
+      exec = g_strconcat (escaped_location, " %F", NULL);
       command = xfce_expand_desktop_entry_field_codes (exec, uri_list, NULL, NULL, NULL, FALSE);
+      if (in_terminal)
+        {
+          gchar *escaped = g_shell_quote (command);
+          g_free (command);
+          command = g_strconcat ("exo-open --launch TerminalEmulator ", escaped, NULL);
+          g_free (escaped);
+        }
       result = g_shell_parse_argv (command, NULL, &argv, error);
       g_free (escaped_location);
       g_free (exec);
@@ -2107,7 +2117,8 @@ thunar_file_accepts_drop (ThunarFile     *file,
                 {
                   /* default to copy and get outta here */
                   suggested_action = GDK_ACTION_COPY;
-                  g_object_unref (parent_thunar_file);
+                  if (parent_thunar_file != NULL)
+                    g_object_unref (parent_thunar_file);
                   break;
                 }
               if (parent_thunar_file != NULL)
@@ -5413,20 +5424,19 @@ thunar_file_reset_thumbnail (ThunarFile         *file,
 
 
 static gboolean
-thunar_file_changed_signal_emit (gpointer data)
+thunar_file_changed_signal_timeout (gpointer data)
 {
-  /* emit the changed signal on thunarx level */
-  thunarx_file_info_changed (THUNARX_FILE_INFO (data));
+  ThunarFile *file = THUNAR_FILE (data);
+  _thunar_return_val_if_fail (THUNAR_IS_FILE (file), G_SOURCE_REMOVE);
+
+  /* emit the changed signal on thunarx level, if required */
+  if (file->signal_change_requested)
+    thunarx_file_info_changed (THUNARX_FILE_INFO (file));
+
+  file->signal_change_requested = FALSE;
+  file->signal_changed_source_id = 0;
 
   return G_SOURCE_REMOVE;
-}
-
-
-
-static void
-thunar_file_changed_signal_destroy (gpointer data)
-{
-  THUNAR_FILE (data)->signal_changed_source_id = 0;
 }
 
 
@@ -5441,10 +5451,17 @@ thunar_file_changed_signal_destroy (gpointer data)
 void
 thunar_file_changed (ThunarFile *file)
 {
-  if (file->signal_changed_source_id == 0)
+  /* in case a timeout is running, the change-signal will be delayed (performance) */
+  if (file->signal_changed_source_id != 0)
     {
-      file->signal_changed_source_id = g_timeout_add_full (G_PRIORITY_DEFAULT, FILE_CHANGED_SIGNAL_RATE_LIMIT,
-                                                           thunar_file_changed_signal_emit,
-                                                           file, thunar_file_changed_signal_destroy);
+      file->signal_change_requested = TRUE;
+      return;
     }
+
+  /* handle the first request directly */
+  thunarx_file_info_changed (THUNARX_FILE_INFO (file));
+
+  /* start a timer to throttle consecutive calls */
+  file->signal_changed_source_id = g_timeout_add (FILE_CHANGED_SIGNAL_RATE_LIMIT,
+                                                  thunar_file_changed_signal_timeout, file);
 }
