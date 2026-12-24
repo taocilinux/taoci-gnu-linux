@@ -20,7 +20,7 @@ cp "$APPS/icons/org.taoci.Viewer.svg" data/icons/hicolor/scalable/apps/org.taoci
 
 [ "${2:-}" = --vendor ] || exit 0
 mkdir -p .cargo
-cargo vendor -q --locked vendor > .cargo/config.toml
+cargo vendor --locked vendor > .cargo/config.toml   # with -q it would not print the config
 cargo tree -q --offline --locked -e normal --prefix none --format '{p}|{l}|{r}' | sed 's/ (.*)|/|/' | sort -u |
 while IFS='|' read -r crate licence url; do
   name="${crate% v*}"; ver="${crate##* v}"
