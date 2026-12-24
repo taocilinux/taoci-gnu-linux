@@ -20,6 +20,9 @@ Depends:
  taoci-viewer,
  taoci-store,
  taoci-tools,
+Recommends:
+ papers,
 Description: Taoci desktop apps (metapackage)
  Installs all the Taoci apps: Files, Terminal, Text, Calculator, Monitor,
- Viewer, Store, the Taoci Tools and their icon theme.
+ Viewer, Store, the Taoci Tools and their icon theme. Makes them the default
+ applications of the Glaze session.

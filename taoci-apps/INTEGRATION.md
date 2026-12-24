@@ -7,7 +7,7 @@ Windows group with their launcher because the Wayland app id equals the desktop 
 Taoci Terminal client windows use app id `org.taoci.Terminal.client`.
 
 ## Default apps
-Merge `taoci-apps/etc/xdg/mimeapps.list` into `/etc/xdg/mimeapps.list` (replaces thunar.desktop and org.gnome.TextEditor.desktop).
+The package `taoci-apps` ships `/etc/xdg/glaze-mimeapps.list`, which the Glaze session reads before `/etc/xdg/mimeapps.list`.
 Glaze Settings > Default apps should list the `org.taoci.*` desktop files.
 
 ## Colour scheme hooks
