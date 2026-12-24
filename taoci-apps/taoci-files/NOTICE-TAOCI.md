@@ -1,8 +1,9 @@
 # Taoci Files
 
 Taoci Files is the file manager of Taoci GNU/Linux. It is a **derivative (fork) of Thunar**
-from the Xfce project (https://gitlab.xfce.org/xfce/thunar), taken from tag `thunar-4.20.2` with the changes up to `thunar-4.20.11` merged in,
-(commit `11a519f8b40c2bd965fdc0b8e32d76d36b96ee7e`), the version packaged by Debian 13 (trixie).
+from the Xfce project (https://gitlab.xfce.org/xfce/thunar), taken from tag `thunar-4.20.2`
+(commit `11a519f8b40c2bd965fdc0b8e32d76d36b96ee7e`), the version packaged by Debian 13 (trixie), with the changes up
+to `thunar-4.20.11` merged in.
 
 Licence: GPL-2.0-or-later (see `COPYING`, `COPYING.LIB`). All upstream copyright headers are kept.
 "Thunar" and "Xfce" are credited as the base project only; they are not part of this product name.
