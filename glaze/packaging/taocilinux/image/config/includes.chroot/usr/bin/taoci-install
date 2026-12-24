@@ -76,7 +76,7 @@ else row fail 'Memory' "$(gb "$mem"), at least 1 GB is needed"; fi
 
 # the largest disk that is not the one Taoci was started from (requiredStorage in modules/welcome.conf)
 from=''
-[ "$live" = 0 ] || from=$(lsblk -nro PKNAME,NAME "$(findmnt -no SOURCE /run/live/medium 2>/dev/null)" 2>/dev/null | awk 'NR == 1 { print NF > 1 ? $1 : "" }') || true
+[ "$live" = 0 ] || from=$(lsblk -nro PKNAME,NAME "$(findmnt -no SOURCE /run/live/medium 2>/dev/null)" 2>/dev/null | awk 'NR == 1 { print (NF > 1 ? $1 : "") }') || true
 disk=$(lsblk -bdnro NAME,SIZE,TYPE,RO 2>/dev/null | awk -v f="$from" '$3 == "disk" && $4 == 0 && $1 != f && $1 !~ /^(zram|fd|ram)/ && $2 > s { n = $1; s = $2 } END { if (n) print n, s }')
 size=${disk#* }
 if [ -z "$disk" ]; then row fail 'Disk' 'none found to install to'
