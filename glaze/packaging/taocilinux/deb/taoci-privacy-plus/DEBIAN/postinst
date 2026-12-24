@@ -1,5 +1,16 @@
 #!/bin/sh
 set -e
+# The admin's own versions of files in /etc, set aside by preinst (upgrades from before 26.12-3).
+old=/var/lib/taoci/old-etc/taoci-privacy-plus
+if [ "$1" = configure ] && [ -d "$old" ]; then
+    for f in $(cat "$old/edited" 2>/dev/null); do
+        cmp -s "/$f" "$old/$f" || cp -p "/$f" "/$f.dpkg-dist"
+        cp -p "$old/$f" "/$f"
+        echo "taoci-privacy-plus: kept your changed /$f (Taoci's version: /$f.dpkg-dist)" >&2
+    done
+    for f in $(cat "$old/deleted" 2>/dev/null); do rm -f "/$f"; done
+    rm -rf "$old"; rmdir "${old%/*}" 2>/dev/null || true
+fi
 if [ "$1" = configure ]; then
   if [ -d /run/systemd/system ] && command -v usbguard >/dev/null; then
     # Allow what's plugged in now. Skipped in a chroot (ISO build), where it would list the build machine.

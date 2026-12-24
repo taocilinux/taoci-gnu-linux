@@ -1,6 +1,7 @@
 #!/bin/sh
 # Public networks (open Wi-Fi, no saved "home" mark) get the public profile; connections tagged taoci.zone=home get home.
 # Tag a connection: nmcli connection modify <name> connection.zone home
+[ -x /usr/sbin/taoci-fw ] || exit 0   # package removed, this file stays until it is purged
 [ "$2" = up ] || [ "$2" = connectivity-change ] || exit 0
 [ -n "${CONNECTION_UUID:-}" ] || exit 0
 zone=$(nmcli -g connection.zone connection show "$CONNECTION_UUID" 2>/dev/null)

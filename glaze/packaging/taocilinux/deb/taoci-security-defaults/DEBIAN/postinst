@@ -1,10 +1,31 @@
 #!/bin/sh
 set -e
+# The admin's own versions of files in /etc, set aside by preinst (upgrades from before 26.12-2).
+old=/var/lib/taoci/old-etc/taoci-security-defaults
+if [ "$1" = configure ] && [ -d "$old" ]; then
+    for f in $(cat "$old/edited" 2>/dev/null); do
+        cmp -s "/$f" "$old/$f" || cp -p "/$f" "/$f.dpkg-dist"
+        cp -p "$old/$f" "/$f"
+        echo "taoci-security-defaults: kept your changed /$f (Taoci's version: /$f.dpkg-dist)" >&2
+    done
+    for f in $(cat "$old/deleted" 2>/dev/null); do rm -f "/$f"; done
+    rm -rf "$old"; rmdir "${old%/*}" 2>/dev/null || true
+fi
 case "$1" in
   configure)
-    # nftables.conf includes our ruleset; keep a distro-owned file untouched if the admin edited it.
-    if ! grep -q '/etc/nftables.d/10-taoci.nft' /etc/nftables.conf 2>/dev/null; then
-      printf '#!/usr/sbin/nft -f\nflush ruleset\ninclude "/etc/nftables.d/10-taoci.nft"\n' > /etc/nftables.conf
+    # /etc/nftables.conf (from the nftables package) has to include our rules. Replace it only while it is Debian's own
+    # empty ruleset: an admin's firewall stays as it is.
+    conf=/etc/nftables.conf
+    sed -i 's|^# taoci-security-defaults removed: ||' "$conf" 2>/dev/null || true
+    if ! grep -q '/etc/nftables.d/10-taoci.nft' "$conf" 2>/dev/null; then
+      stock=$(dpkg-query -W -f '${Conffiles}' nftables 2>/dev/null | awk -v f="$conf" '$1 == f {print $2}')
+      now=$(md5sum "$conf" 2>/dev/null || true); now=${now%% *}
+      # the third case is what this package leaves behind when it is purged
+      if [ ! -e "$conf" ] || [ "$now" = "$stock" ] || [ "$(cat "$conf")" = "$(printf '#!/usr/sbin/nft -f\nflush ruleset')" ]; then
+        printf '#!/usr/sbin/nft -f\nflush ruleset\ninclude "/etc/nftables.d/10-taoci.nft"\n' > "$conf"
+      else
+        echo "taoci-security-defaults: $conf has its own rules, left as it is. For Taoci's firewall add: include \"/etc/nftables.d/10-taoci.nft\"" >&2
+      fi
     fi
     [ -e /etc/nftables.d/profile-active.nft ] || ln -s profile-public.nft /etc/nftables.d/profile-active.nft
     mkdir -p /var/lib/taoci

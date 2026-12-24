@@ -15,3 +15,25 @@ case "$1" in
         done
         ;;
 esac
+
+# From 26.12-4 the files in /etc are conffiles. dpkg stops to ask about a new conffile that differs from the file on
+# disk, so move edited files and those with new content aside. postinst puts back what the admin had changed.
+old=/var/lib/taoci/old-etc/taoci-base
+sums=/var/lib/dpkg/info/taoci-base.md5sums
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 26.12-4 && [ -f "$sums" ]; then
+    [ ! -d "$old/etc" ] || cp -a "$old/etc" /   # an earlier attempt was interrupted
+    rm -rf "$old"; mkdir -p "$old"
+    while read -r sum f; do
+        case "$f" in etc/issue*) continue ;; etc/*) ;; *) continue ;; esac
+        [ -f "/$f" ] || { echo "$f" >> "$old/deleted"; continue; }
+        now=$(md5sum < "/$f"); now=${now%% *}
+        case "$now $f" in
+            # 26.11-11's file after scripts/migrate-to-forky.sh: not an edit by the admin
+            "e38373a5f93d98312fdc9e372b68b834 etc/apt/sources.list.d/taoci.sources") ;;
+            "$sum etc/apt/apt.conf.d/"*|"$sum etc/apt/sources.list.d/"*|"$sum etc/default/"*|"$sum etc/dpkg/"*) ;;
+            "$sum "*) continue ;;
+            *) echo "$f" >> "$old/edited" ;;
+        esac
+        mkdir -p "$old/${f%/*}"; mv "/$f" "$old/$f"
+    done < "$sums"
+fi
