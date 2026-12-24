@@ -2,7 +2,7 @@
 set -e
 case "$1" in
     configure)
-        # The admin's own versions of files in /etc, set aside by preinst (upgrades from before 26.12-4).
+        # The admin's own versions of files in /etc, set aside by preinst.
         old=/var/lib/taoci/old-etc/taoci-base
         src=/etc/apt/sources.list.d/taoci.sources
         if [ -d "$old" ]; then

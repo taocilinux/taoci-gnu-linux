@@ -16,15 +16,20 @@ case "$1" in
         ;;
 esac
 
-# From 26.12-4 the files in /etc are conffiles. dpkg stops to ask about a new conffile that differs from the file on
+# From 26.12-4 most files in /etc are conffiles. dpkg stops to ask about a new conffile that differs from the file on
 # disk, so move edited files and those with new content aside. postinst puts back what the admin had changed.
+# taoci.sources, 51taoci-release-origins and 50taoci-kernel.cfg changed in 26.12-4 and are not conffiles yet:
+# unattended-upgrades holds a package back when a new conffile differs from the file on disk. Add them to conffiles in
+# a version that does not change them. Until then this block keeps the admin's edits.
 old=/var/lib/taoci/old-etc/taoci-base
 sums=/var/lib/dpkg/info/taoci-base.md5sums
-if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 26.12-4 && [ -f "$sums" ]; then
+if [ "$1" = upgrade ] && [ -f "$sums" ]; then
     [ ! -d "$old/etc" ] || cp -a "$old/etc" /   # an earlier attempt was interrupted
     rm -rf "$old"; mkdir -p "$old"
+    conffiles=$(dpkg-query -W -f '${Conffiles}' taoci-base)
     while read -r sum f; do
         case "$f" in etc/issue*) continue ;; etc/*) ;; *) continue ;; esac
+        case "$conffiles" in *" /$f "*) continue ;; esac   # dpkg looks after it already
         [ -f "/$f" ] || { echo "$f" >> "$old/deleted"; continue; }
         now=$(md5sum < "/$f"); now=${now%% *}
         case "$now $f" in

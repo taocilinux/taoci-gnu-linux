@@ -1,5 +1,3 @@
-/etc/NetworkManager/dispatcher.d/90-taoci-zone
-/etc/apt/apt.conf.d/52taoci-unattended
 /etc/default/grub.d/20-taoci-security.cfg
 /etc/nftables.d/10-taoci.nft
 /etc/nftables.d/profile-home.nft

@@ -1,9 +1,6 @@
 /etc/apt/apt.conf.d/20taoci-auto-upgrades
-/etc/apt/apt.conf.d/51taoci-release-origins
 /etc/apt/apt.conf.d/60taoci-upgrade-hook
 /etc/apt/preferences.d/taoci
-/etc/apt/sources.list.d/taoci.sources
-/etc/default/grub.d/50taoci-kernel.cfg
 /etc/dpkg/dpkg.cfg.d/50-taoci-nodoc
 /etc/dpkg/origins/taoci
 /etc/flatpak/remotes.d/flathub.flatpakrepo

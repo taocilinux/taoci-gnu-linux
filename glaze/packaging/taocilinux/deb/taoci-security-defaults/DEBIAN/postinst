@@ -1,6 +1,6 @@
 #!/bin/sh
 set -e
-# The admin's own versions of files in /etc, set aside by preinst (upgrades from before 26.12-2).
+# The admin's own versions of files in /etc, set aside by preinst.
 old=/var/lib/taoci/old-etc/taoci-security-defaults
 if [ "$1" = configure ] && [ -d "$old" ]; then
     for f in $(cat "$old/edited" 2>/dev/null); do
