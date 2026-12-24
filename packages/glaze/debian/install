@@ -9,6 +9,7 @@ target/release/glaze-x11 usr/bin
 target/release/taoci-care usr/bin
 packaging/taocilinux/bin/glaze-amoled usr/bin
 packaging/taocilinux/bin/glaze-colour-scheme usr/bin
+packaging/taocilinux/bin/glaze-lock usr/bin
 packaging/taocilinux/bin/glaze-snap usr/bin
 assets usr/share/glaze
 themes usr/share/glaze
@@ -19,7 +20,7 @@ data/login/greeter.conf usr/share/glaze/login
 data/login/GlazeDE usr/share/themes
 data/login/glaze-login-theme usr/libexec/glaze
 data/login/io.github.taocilinux.glaze.login-theme.policy usr/share/polkit-1/actions
-packaging/sway/sway.conf etc/skel/.config/glaze
+packaging/sway/sway.conf usr/share/glaze
 packaging/taocilinux/etc/profile.d/taoci-theme.sh etc/profile.d
 debian/extra/glaze.desktop usr/share/wayland-sessions
 debian/extra/glaze-x11.desktop usr/share/xsessions

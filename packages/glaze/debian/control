@@ -34,6 +34,7 @@ Depends: ${misc:Depends},
          procps,
          python3,
          sway,
+         swayidle,
          swaylock,
          xdg-utils
 Recommends: adwaita-icon-theme,
