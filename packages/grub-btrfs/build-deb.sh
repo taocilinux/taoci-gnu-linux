@@ -19,6 +19,9 @@ D=/deb; rm -rf "$D"
 make -s -C /src install DESTDIR="$D" PREFIX=/usr SYSTEMD=true OPENRC=false INITCPIO=false GRUB_UPDATE_EXCLUDE=true >/dev/null
 CFG="$D/etc/default/grub-btrfs/config"
 [ -f "$CFG" ] && [ -x "$D/etc/grub.d/41_snapshots-btrfs" ] && [ -f "$D/usr/bin/grub-btrfsd" ] || { echo "unexpected grub-btrfs install layout" >&2; find "$D" >&2; exit 1; }
+# the icon for the submenu itself, its entries have the class already (taoci-grub-theme)
+sed -i "s/^submenu '\${submenuname}' /&--class snapshots /" "$D/etc/grub.d/41_snapshots-btrfs"
+grep -q "^submenu '\${submenuname}' --class snapshots " "$D/etc/grub.d/41_snapshots-btrfs"
 # Debian: grub-mkconfig, not grub2-mkconfig; library in /usr/share/grub
 cat >> "$CFG" <<'CFGEOF'
 
@@ -35,7 +38,7 @@ mkdir -p "$D/DEBIAN"
 printf '/etc/default/grub-btrfs/config\n/etc/grub.d/41_snapshots-btrfs\n' > "$D/DEBIAN/conffiles"
 cat > "$D/DEBIAN/control" <<CTL
 Package: grub-btrfs
-Version: ${TAG#v}-1taoci2
+Version: ${TAG#v}-1taoci3
 Architecture: all
 Section: admin
 Priority: optional
@@ -61,7 +64,7 @@ if [ "$1" = remove ]; then systemctl disable --now grub-btrfsd.service >/dev/nul
 SH
 chmod 755 "$D/DEBIAN/postinst" "$D/DEBIAN/prerm"
 rm -f /out/*.deb /out/SHA256SUMS
-dpkg-deb --root-owner-group -Zxz --build "$D" "/out/grub-btrfs_${TAG#v}-1taoci2_all.deb" >/dev/null
+dpkg-deb --root-owner-group -Zxz --build "$D" "/out/grub-btrfs_${TAG#v}-1taoci3_all.deb" >/dev/null
 ( cd /out && sha256sum -- *.deb > SHA256SUMS )
 chown -R "$HOST_UID:$HOST_GID" /out
 ls /out
