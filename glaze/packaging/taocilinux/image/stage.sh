@@ -23,6 +23,7 @@ dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tools-helper" "$INC/usr/
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tuning" "$INC/usr/share/taoci/taoci-tuning.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-security-defaults" "$INC/usr/share/taoci/taoci-security-defaults.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-privacy" "$INC/usr/share/taoci/taoci-privacy.deb"
+dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-grub-theme" "$INC/usr/share/taoci/taoci-grub-theme.deb"
 # Taoci kernel: local builds (kernel/build-kernel.sh output) when TAOCI_KERNEL_DEBS is set, else the Taoci archive
 rm -rf "$HERE/config/packages.chroot"
 if [ -n "${TAOCI_KERNEL_DEBS:-}" ]; then
@@ -110,6 +111,9 @@ install -m644 "$login/"*.png "$login/avatar.svg" "$login/greeter.conf" "$INC/usr
 cp -a "$login/GlazeDE" "$INC/usr/share/themes/"
 install -m 0644 "$GLAZE_REPO/packaging/sway/sway.conf" "$INC/etc/skel/.config/glaze/sway.conf"
 # fastfetch/mime/theme env etc. already live in config/includes.chroot (tracked)
+
+echo "== Boot menu theme for the live image"
+rsync -a --delete "$HERE/../deb/taoci-grub-theme/usr/share/grub/themes/taoci/" "$HERE/config/bootloaders/grub-pc/live-theme/"
 
 echo "== Plymouth theme"
 cp -a "$HERE/../plymouth/taoci" "$INC/usr/share/plymouth/themes/"

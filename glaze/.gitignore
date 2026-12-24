@@ -12,6 +12,7 @@ __pycache__/
 /.glaze-dev/
 # Taoci ISO: staged build output and live-build artefacts (see packaging/taocilinux/image/stage.sh)
 /packaging/taocilinux/image/config/includes.chroot/usr/local/*
+/packaging/taocilinux/image/config/bootloaders/grub-pc/live-theme/
 /packaging/taocilinux/image/config/includes.chroot/usr/share/xsessions/glaze-x11.desktop
 /packaging/taocilinux/image/config/includes.chroot/usr/libexec/glaze/glaze-login-theme
 /packaging/taocilinux/image/config/includes.chroot/usr/share/polkit-1/actions/io.github.taocilinux.glaze.login-theme.policy
