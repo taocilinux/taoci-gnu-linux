@@ -22,9 +22,9 @@ override_dh_auto_build:
 	cargo build --locked --release --target-dir target --manifest-path apps/glaze-settings/Cargo.toml
 	python3 -I debian/rust-licences.py target/rust-licences.txt $(CORE)
 
-# Generators, contact sheets and editor files are not used at run time
+# Generators, drafts, contact sheets and editor files are not used at run time
 override_dh_install:
-	dh_install -X.py -Xcontact-sheet -X.vectorcraft -XREADME.md -XLICENSE.md -XOFL-
+	dh_install -X.py -Xcontact-sheet -Xwallpapers/draft -X.vectorcraft -XREADME.md -XLICENSE.md -XOFL-
 	chmod 755 debian/glaze-desktop/usr/lib/taoci/glaze-login-session debian/glaze-desktop/usr/libexec/glaze/*
 
 execute_after_dh_install:

@@ -8,7 +8,7 @@ move_unedited() {
 }
 if [ "$1" = install ] && [ -z "$2" ]; then
     move_unedited /etc/skel/.config/glaze/sway.conf \
-        "f7e74381cf666f0c4546e8ab530f8687 ad768965de814ade7d73142a1ec7056b"
+        "f7e74381cf666f0c4546e8ab530f8687 ad768965de814ade7d73142a1ec7056b 0e65699fbbc4f071cc9698b7adfdccd8"
     move_unedited /etc/profile.d/taoci-theme.sh \
         "f2bc28226f4bfb935d848714d2382244 ee95eee0b138151e1de7c2517ca54d19 16f72989047b77d935208df223d27678"
 fi

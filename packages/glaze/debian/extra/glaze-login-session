@@ -3,15 +3,15 @@
 # tty1 (~/.bash_profile) both come through here, so they pick the same compositor.
 export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}"
-# virtio-gpu without virgl: software cursors are more reliable.
-if systemd-detect-virt -q --vm; then export WLR_NO_HARDWARE_CURSORS=1; fi
-state="${XDG_STATE_HOME:-$HOME/.local/state}/glaze"
-log="$state/session.log"
-if mkdir -p "$state" 2>/dev/null; then
-    [ ! -f "$log" ] || mv -f "$log" "$log.old"
-else
-    log=/dev/null
-fi
+# virtio-gpu without virgl: software cursors are more reliable. Real graphics cards keep the hardware cursor.
+if systemd-detect-virt -q --vm 2>/dev/null; then export WLR_NO_HARDWARE_CURSORS=1; fi
+# Get the screen from logind, which knows the console of this session. seatd, which libseat tries first, takes the one
+# that is showing: with the login screen still there it broke the switch, and the screen stayed black for good.
+if [ -n "$XDG_SESSION_ID" ] && [ -n "$XDG_SEAT" ]; then export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-logind}"; fi
+# Session log, with the one of the session before next to it.
+log="${XDG_STATE_HOME:-$HOME/.local/state}/glaze/session.log"
+mkdir -p "${log%/*}" 2>/dev/null || log=/dev/null
+[ ! -f "$log" ] || mv -f "$log" "$log.old"
 # The safe graphics entry takes priority over the opt-in Xorg session.
 backend=""
 case " $(cat /proc/cmdline 2>/dev/null) " in
