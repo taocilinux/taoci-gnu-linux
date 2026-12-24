@@ -1,0 +1,4 @@
+#!/bin/sh
+# live-config component. live-build leaves the numbered suites in /etc/apt/sources.list without a key, and "apt update"
+# complains about each of them. taoci.sources has the same packages. calamares-finalize does this for installs.
+[ ! -s /etc/apt/sources.list.d/taoci.sources ] || : > /etc/apt/sources.list

@@ -2,6 +2,26 @@
 set -e
 case "$1" in
     configure)
+        # The admin's own versions of files in /etc, set aside by preinst.
+        old=/var/lib/taoci/old-etc/taoci-base
+        src=/etc/apt/sources.list.d/taoci.sources
+        if [ -d "$old" ]; then
+            for f in $(cat "$old/edited" 2>/dev/null); do
+                cmp -s "/$f" "$old/$f" || cp -p "/$f" "/$f.dpkg-dist"
+                cp -p "$old/$f" "/$f"
+                echo "taoci-base: kept your changed /$f (Taoci's version: /$f.dpkg-dist)" >&2
+            done
+            for f in $(cat "$old/deleted" 2>/dev/null); do rm -f "/$f"; done
+            # A changed taoci.sources keeps its changes but follows the current suites: 26.12 gets no new release.
+            if grep -qs '^Suites:.*\b26\.12\b' "$src"; then
+                mkdir -p /var/backups/taoci-26.12
+                cp -p "$src" /var/backups/taoci-26.12/etc_apt_sources.list.d_taoci.sources
+                sed -i '/^Suites:/s/\b26\.12\b/current/g' "$src"
+                echo "taoci-base: $src now uses the current suites instead of 26.12 (your version: /var/backups/taoci-26.12)" >&2
+            fi
+            rm -rf "$old"; rmdir "${old%/*}" 2>/dev/null || true
+        fi
+        if grep -qs '^# taoci-base removed' "$src"; then sed -i '/^# taoci-base removed/{N;d}' "$src"; fi   # see postrm
         # Upgrading from <= 26.11-7 (which owned /etc/os-release) removes it; restore Debian's symlink.
         # Skip while another diversion holds /etc/os-release (live-build): its owner restores the file.
         if [ ! -e /etc/os-release ] && [ ! -L /etc/os-release ] && [ -z "$(dpkg-divert --listpackage /etc/os-release)" ]; then
@@ -23,11 +43,12 @@ case "$1" in
         fi
         if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
         # 26.12-3: the journal lives in RAM (journald.conf.d/50-taoci.conf), rsyslog keeps the text logs.
-        # Drop the binary journals an older install wrote, and the timers Taoci has no use for.
+        # Drop the binary journals an older install wrote (unless the admin asked for a persistent journal), and the
+        # timers Taoci has no use for.
         if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.12-3; then
             systemctl enable rsyslog.service >/dev/null 2>&1 || true
             if [ -d /run/systemd/system ]; then systemctl restart systemd-journald.service >/dev/null 2>&1 || true; fi
-            if [ -d /var/log/journal ]; then find /var/log/journal -mindepth 1 -delete 2>/dev/null || true; fi
+            if [ -d /var/log/journal ] && ! grep -Eqrs '^Storage=(persistent|auto)' /etc/systemd/journald.conf /etc/systemd/journald.conf.d; then find /var/log/journal -mindepth 1 -delete 2>/dev/null || true; fi
             systemctl disable e2scrub_all.timer e2scrub_reap.service man-db.timer >/dev/null 2>&1 || true
         fi
         # enable on first install only, so an admin's "systemctl disable" survives upgrades
