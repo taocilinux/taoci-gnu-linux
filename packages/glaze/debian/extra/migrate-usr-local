@@ -33,11 +33,15 @@ keep() {
     echo "$1 $2" >> "$links"
 }
 [ "$old_bin" = 0 ] || keep /usr/local/bin/glaze-session /usr/bin/glaze-session
-[ "$old_share" = 0 ] || keep /usr/local/share/glaze /usr/share/glaze
+if [ "$old_share" = 1 ]; then
+    keep /usr/local/share/glaze /usr/share/glaze
+    # Still a directory when someone added files of their own
+    keep /usr/local/share/glaze/assets /usr/share/glaze/assets
+fi
 
 # LightDM was told to look for the session file in /usr/local as well
 conf=/etc/lightdm/lightdm.conf.d/50-taoci.conf
-if [ -f "$conf" ] && [ ! -d /usr/local/share/wayland-sessions ]; then
+if [ ! -d /usr/local/share/wayland-sessions ] && grep -qs ':/usr/local/share/wayland-sessions$' "$conf"; then
     sed -i '/^sessions-directory=/s,:/usr/local/share/wayland-sessions$,,' "$conf"
 fi
 

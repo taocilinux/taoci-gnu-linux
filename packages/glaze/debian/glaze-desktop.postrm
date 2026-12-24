@@ -4,7 +4,7 @@ links=/var/lib/glaze-desktop/usr-local-links
 case "$1" in
     remove)
         for link in $(cut -d' ' -f1 "$links" 2>/dev/null) /usr/local/bin/glaze-settings; do
-            case "$(readlink "$link")" in /usr/bin/glaze-*|/usr/share/glaze) rm -f "$link" ;; esac
+            case "$(readlink "$link")" in /usr/bin/glaze-*|/usr/share/glaze|/usr/share/glaze/assets) rm -f "$link" ;; esac
         done
         [ ! -f "$links" ] || mv "$links" "$links.removed" ;;
     purge)
