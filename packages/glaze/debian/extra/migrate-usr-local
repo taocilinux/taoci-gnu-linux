@@ -1,0 +1,54 @@
+#!/bin/sh
+# Taoci images up to 26.12 copied Glaze into /usr/local without a package. /usr/local/bin comes before /usr/bin, so those
+# copies would hide the packaged programs for good. Remove exactly the files in usr-local.list and nothing else.
+# The postinst runs this once, when glaze-desktop is first installed. A second run finds nothing to do.
+set -eu
+list=/usr/share/glaze/usr-local.list
+links=/var/lib/glaze-desktop/usr-local-links
+
+old_session=0
+for exe in /proc/[0-9]*/exe; do
+    case "$(readlink "$exe" 2>/dev/null)" in /usr/local/bin/glaze-*) old_session=1; break ;; esac
+done
+old_bin=0; old_share=0
+[ ! -f /usr/local/bin/glaze-session ] || [ -L /usr/local/bin/glaze-session ] || old_bin=1
+[ ! -d /usr/local/share/glaze ] || [ -L /usr/local/share/glaze ] || old_share=1
+
+while IFS= read -r path; do
+    case "$path" in
+        /usr/local/*/) rmdir "${path%/}" 2>/dev/null || : ;;
+        /usr/local/*)
+            # Behind a link to /usr this is a packaged file
+            [ ! "$path" -ef "/usr/${path#/usr/local/}" ] || continue
+            if [ -f "$path" ] || [ -L "$path" ]; then rm -f "$path"; fi ;;
+    esac
+done < "$list"
+
+# Paths that files in user homes may name, which nobody else can fix: ~/.bash_profile from the /etc/skel of December
+# 2026 starts /usr/local/bin/glaze-session, and Glaze's config can hold the path of a bundled wallpaper.
+keep() {
+    [ ! -e "$1" ] && [ ! -L "$1" ] || return 0
+    ln -s "$2" "$1"
+    mkdir -p "${links%/*}"
+    echo "$1 $2" >> "$links"
+}
+[ "$old_bin" = 0 ] || keep /usr/local/bin/glaze-session /usr/bin/glaze-session
+if [ "$old_share" = 1 ]; then
+    keep /usr/local/share/glaze /usr/share/glaze
+    # Still a directory when someone added files of their own
+    keep /usr/local/share/glaze/assets /usr/share/glaze/assets
+fi
+
+# LightDM was told to look for the session file in /usr/local as well
+conf=/etc/lightdm/lightdm.conf.d/50-taoci.conf
+if [ ! -d /usr/local/share/wayland-sessions ] && grep -qs ':/usr/local/share/wayland-sessions$' "$conf"; then
+    sed -i '/^sessions-directory=/s,:/usr/local/share/wayland-sessions$,,' "$conf"
+fi
+
+# A running shell read the menu entries at login and starts Settings by its old path. Keep that path until shutdown.
+settings=/usr/local/bin/glaze-settings
+if [ "$old_session" = 1 ] && [ -d /run/systemd/system ] && [ ! -e "$settings" ] && [ ! -L "$settings" ]; then
+    ln -s /usr/bin/glaze-settings "$settings"
+    systemd-run --quiet --unit=glaze-old-settings-path -p RemainAfterExit=yes \
+        -p "ExecStop=/usr/bin/find $settings -maxdepth 0 -type l -delete" /bin/true || rm -f "$settings"
+fi

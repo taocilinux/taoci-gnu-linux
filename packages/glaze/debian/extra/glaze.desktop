@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Glaze
+Comment=Glaze Desktop
+Exec=/usr/lib/taoci/glaze-login-session
+TryExec=/usr/bin/glaze-session
+DesktopNames=Glaze

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    for conf in /etc/skel/.config/glaze/sway.conf /etc/profile.d/taoci-theme.sh; do
+        rm -f "$conf.glaze-image"
+        [ ! -f "$conf.glaze-local" ] || mv -f "$conf.glaze-local" "$conf"
+    done
+    rmdir /etc/skel/.config/glaze /etc/skel/.config 2>/dev/null || :
+    links=/var/lib/glaze-desktop/usr-local-links
+    if [ -z "$2" ]; then
+        /usr/libexec/glaze/migrate-usr-local
+    elif [ -f "$links.removed" ]; then   # back after a removal, which took the links away
+        while read -r link target; do
+            [ -e "$link" ] || [ -L "$link" ] || ln -s "$target" "$link"
+        done < "$links.removed"
+        mv "$links.removed" "$links"
+    fi
+fi
+#DEBHELPER#

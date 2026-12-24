@@ -1,0 +1,74 @@
+Source: glaze-desktop
+Section: x11
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends: cargo,
+               debhelper-compat (= 13),
+               libgbm-dev,
+               libgtk-4-dev,
+               libgtk4-layer-shell-dev,
+               libinput-dev,
+               libseat-dev,
+               libudev-dev,
+               libwayland-dev,
+               libxkbcommon-dev,
+               pkgconf,
+               python3,
+               rustc (>= 1.92)
+Standards-Version: 4.7.3
+Homepage: https://github.com/taocilinux/GlazeDE
+
+Package: glaze-desktop
+Architecture: amd64 arm64
+Depends: ${misc:Depends},
+         ${shlibs:Depends},
+         dbus-bin,
+         dbus-user-session,
+         fonts-noto-core | fonts-dejavu-core,
+         gsettings-desktop-schemas,
+         libegl1,
+         libgles2,
+         libglib2.0-bin,
+         libpam-systemd,
+         librsvg2-common,
+         procps,
+         python3,
+         sway,
+         swayidle,
+         swaylock,
+         xdg-utils
+Recommends: adwaita-icon-theme,
+            adwaita-qt,
+            adwaita-qt6,
+            bluez,
+            brightnessctl,
+            fonts-inter,
+            foot,
+            gnome-themes-extra,
+            mate-polkit | polkit-1-auth-agent,
+            network-manager,
+            papirus-icon-theme,
+            pkexec,
+            power-profiles-daemon,
+            qt5-gtk-platformtheme,
+            qt6-gtk-platformtheme,
+            taoci-base,
+            wireplumber,
+            xauth,
+            xdg-desktop-portal,
+            xdg-desktop-portal-gtk,
+            xdg-desktop-portal-wlr,
+            xinit,
+            xsecurelock,
+            xserver-xorg,
+            xss-lock,
+            xwayland
+Suggests: lightdm-gtk-greeter, wlr-randr
+Description: Glaze desktop of Taoci GNU/Linux
+ Glaze is a desktop with a taskbar, a Start menu, desktop icons, quick
+ settings, notifications and its own Settings app.
+ .
+ This package has the Wayland and X11 sessions, the glaze-compositor and
+ glaze-x11 window managers, the shell, the Settings app, the themes, icons and
+ wallpapers, the Glaze look for the login screen and the taoci-care
+ maintenance check.
