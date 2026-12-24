@@ -4,17 +4,18 @@
 build host runs it at night when `beta` changed, boots the result in a virtual machine and publishes it at
 [iso.taocilinux.org](https://iso.taocilinux.org) if it reaches the desktop. You only need this page to build your own.
 
-It needs an x86_64 machine with Docker, 8 GB RAM, 40 GB of free disk and one to two hours.
+It needs an x86_64 machine with Docker, 8 GB RAM, 40 GB of free disk and up to an hour.
 
 ```bash
 git clone https://github.com/taocilinux/taoci-gnu-linux.git && cd taoci-gnu-linux
-build/x86/build-iso.sh            # --slim leaves out LibreOffice, GIMP, Inkscape, VLC and Thunderbird
+build/x86/build-iso.sh            # --light leaves out LibreOffice, GIMP, Inkscape, VLC and Thunderbird
 sha256sum -c out/taoci-gnulinux-amd64.iso.sha256
 ```
 
 - The log is `out/lb-build.log`.
-- Each checkout gets its own work volume (`taoci-work-<number>`), so two checkouts can build at once. Compiled Rust
-  stays in that volume between runs.
+- Each checkout gets its own work volume (`taoci-work-<number>`), so two checkouts can build at once.
+- Glaze and the Taoci apps are installed from the Taoci archive. A change to them is in the image once its package is
+  published there.
 - `TAOCI_KERNEL=stock` uses Debian's kernel instead of ours. The other variables are listed at the top of the script.
 - On Windows, use WSL2 and clone inside its file system (`~/`), not under `/mnt/c`.
 - Without a machine for it, run the workflow **Build live ISO (x86_64)** on GitHub and download the artifact.

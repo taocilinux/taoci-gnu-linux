@@ -22,11 +22,7 @@ systemctl set-default graphical.target
 
 if [ "$DM" = lightdm ]; then
   install -d /etc/lightdm/lightdm.conf.d
-  # Glaze's session file is in /usr/local, which LightDM does not search by default
   cat > /etc/lightdm/lightdm.conf.d/50-taoci.conf <<'CONF'
-[LightDM]
-sessions-directory=/usr/share/lightdm/sessions:/usr/share/xsessions:/usr/share/wayland-sessions:/usr/local/share/wayland-sessions
-
 [Seat:*]
 greeter-session=lightdm-gtk-greeter
 greeter-hide-users=false

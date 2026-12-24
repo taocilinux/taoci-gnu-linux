@@ -127,7 +127,7 @@ Acceptance: install Notepad++ installer from a USB in the VM (x86) via double-cl
 Decision: LibreOffice default, docx/xlsx/pptx default handlers (already in `mimeapps.list`), fonts from section 6, "Save as Word format by default" preset, OnlyOffice and Microsoft 365 web as documented alternatives.
 Components: `taoci-extra.list.chroot` (LibreOffice Writer/Calc/Impress, gtk3 UI), `mimeapps.list`, LibreOffice profile defaults in `/etc/libreoffice/registrymodifications.xcu` (save as docx/xlsx/pptx, UI font Carlito, auto-recovery on), templates from section 4, newer LibreOffice via section for newer software (separate doc).
 Work: S set defaults and default save format; S add `hyphen-*`/`hunspell-*` for installed languages; M a compatibility note when opening a file with unavailable fonts ("Calibri is shown with Carlito"); M Welcome entry "Using Microsoft 365: open outlook.office.com / office.com in the browser; install as PWA (Firefox/Chromium)". Macro-heavy xlsm will not work: state it.
-Risks: DOCX layout drift on complex documents; "slim" build omits LibreOffice (`build.sh --slim`), so the default image must still offer a one-click install in Taoci Store.
+Risks: DOCX layout drift on complex documents; the light build omits LibreOffice (`build.sh --light`), so the default image must still offer a one-click install in Taoci Store.
 Acceptance: corpus of 10 representative docx/xlsx/pptx files round-trips; page counts match Word within 1 page; default save format check; `xdg-mime query default` for the 6 MIME types.
 
 ## 9. Windows-to-Taoci migration wizard ("Move from Windows")

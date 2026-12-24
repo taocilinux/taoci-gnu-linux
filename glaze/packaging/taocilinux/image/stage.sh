@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Stage the NON-apt parts of Taoci GNU/Linux (built Glaze session, Taoci apps, Plymouth theme) into
-# config/includes.chroot, so `lb build` bakes in exactly what runs on the dev VM.
-# Run ON THE VM, after `scripts/vm/sync-build.sh --install` (Glaze in ~/.local) and `taoci-apps/build-all.sh` (apps in /usr/local).
-# Everything staged here is gitignored (binary build output). Safe to re-run.
+# Stage what `lb build` does not take from the Taoci archive: the base packages built from this checkout, a local
+# kernel, the archive key and the boot themes. Glaze and the Taoci apps come from the archive (package-lists/).
+# Everything staged here is gitignored (build output). Safe to re-run.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INC="$HERE/config/includes.chroot"
-LOCAL_SRC="${TAOCI_LOCAL:-/usr/local}"          # Taoci apps (build-all.sh installs here)
-GLAZE_SRC="${GLAZE_PREFIX:-$HOME/.local}"       # deployed Glaze binaries (sync-build.sh --install)
-GLAZE_REPO="${GLAZE_REPO:-$HOME/glaze-comp}"    # synced repo checkout (themes, assets, sway.conf)
-mkdir -p "$INC/usr/local" "$INC/usr/share/plymouth/themes" "$INC/etc/skel/.config/glaze"
+mkdir -p "$INC/usr/share/plymouth/themes"
+rm -rf "${INC:?}/usr/local"   # apps staged there by older checkouts
 
 # A checkout made with umask 002 has group-writable files, and the image and the packages below keep the modes.
 # NetworkManager, sudo and others refuse such files.
@@ -50,68 +47,6 @@ grep -q "BEGIN PGP PUBLIC KEY BLOCK" "$HERE/config/archives/taoci.key.chroot" ||
 sed -n 's/^VERSION_ID=//p' "$HERE/../deb/taoci-base/usr/lib/os-release" > "$HERE/config/taoci-release"
 echo "== Taoci release $(cat "$HERE/config/taoci-release")"
 
-echo "== Taoci apps: all of $LOCAL_SRC (build-all.sh installs only Taoci apps there; ~26 MB)"
-rsync -a --exclude 'bin/fede-*' --exclude 'include' --exclude '*.la' --exclude 'share/man' "$LOCAL_SRC/" "$INC/usr/local/"
-
-echo "== Glaze session: binaries from $GLAZE_SRC/bin, data from the repo checkout $GLAZE_REPO"
-mkdir -p "$INC/usr/local/bin" "$INC/usr/local/share/wayland-sessions" "$INC/usr/share/xsessions" \
-  "$INC/usr/local/share/applications" "$INC/usr/local/share/glaze/"{themes,assets}
-for b in glaze glaze-service glaze-session glaze-compositor glaze-x11 glaze-shell glaze-settings taoci-care; do
-  found=""
-  for d in "$GLAZE_SRC/bin" "$GLAZE_REPO/target/release" "$GLAZE_REPO/apps/$b/target/release"; do
-    [ -x "$d/$b" ] && { found="$d/$b"; break; }
-  done
-  [ -n "$found" ] || { echo "binary $b not found (looked in $GLAZE_SRC/bin and the release target dirs of $GLAZE_REPO)" >&2; exit 1; }
-  install -m 0755 "$found" "$INC/usr/local/bin/$b"
-done
-[ -x "$GLAZE_REPO/target/release/glaze-toplevel-ctl" ] && install -m 0755 "$GLAZE_REPO/target/release/glaze-toplevel-ctl" "$INC/usr/local/bin/" || true
-cp -a "$GLAZE_REPO/themes/." "$INC/usr/local/share/glaze/themes/"
-# without the drafts and generators next to the wallpapers
-rsync -a --exclude 'wallpapers/draft' --exclude 'wallpapers/tools' --exclude 'contact-sheet*' \
-  "$GLAZE_REPO/assets/" "$INC/usr/local/share/glaze/assets/"
-install -m644 "$GLAZE_REPO/LICENSE-MIT" "$INC/usr/local/share/glaze/LICENSE-MIT"
-cat > "$INC/usr/local/share/wayland-sessions/glaze.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Glaze
-Comment=Glaze Desktop
-Exec=/usr/lib/taoci/glaze-login-session
-TryExec=/usr/local/bin/glaze-session
-DesktopNames=Glaze
-EOF
-cat > "$INC/usr/share/xsessions/glaze-x11.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Glaze (X11)
-Comment=Glaze Desktop on Xorg
-Exec=/usr/local/bin/glaze-session run --x11
-TryExec=/usr/local/bin/glaze-x11
-DesktopNames=Glaze
-EOF
-cat > "$INC/usr/local/share/applications/glaze-settings.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Glaze Settings
-Comment=Configure Glaze Desktop
-Exec=/usr/local/bin/glaze-settings
-TryExec=/usr/local/bin/glaze-settings
-Icon=glaze-settings
-Terminal=false
-Categories=Settings;DesktopSettings;
-Keywords=glaze;settings;appearance;panel;
-EOF
-install -Dm644 "$GLAZE_REPO/assets/icons/glaze-settings.svg" "$INC/usr/local/share/icons/hicolor/scalable/apps/glaze-settings.svg"
-
-login="$GLAZE_REPO/data/login"
-install -Dm755 "$login/glaze-login-theme" "$INC/usr/libexec/glaze/glaze-login-theme"
-install -Dm644 "$login/io.github.taocilinux.glaze.login-theme.policy" \
-  "$INC/usr/share/polkit-1/actions/io.github.taocilinux.glaze.login-theme.policy"
-install -d "$INC/usr/share/glaze/login" "$INC/usr/share/themes"
-install -m644 "$login/"*.png "$login/avatar.svg" "$login/greeter.conf" "$INC/usr/share/glaze/login/"
-cp -a "$login/GlazeDE" "$INC/usr/share/themes/"
-install -m 0644 "$GLAZE_REPO/packaging/sway/sway.conf" "$INC/etc/skel/.config/glaze/sway.conf"
-# fastfetch/mime/theme env etc. already live in config/includes.chroot (tracked)
-
 echo "== Boot menu theme for the live image"
 rsync -a --delete "$HERE/../deb/taoci-grub-theme/usr/share/grub/themes/taoci/" "$HERE/config/bootloaders/grub-pc/live-theme/"
 
@@ -119,4 +54,4 @@ echo "== Plymouth theme"
 cp -a "$HERE/../plymouth/taoci" "$INC/usr/share/plymouth/themes/"
 
 chmod -R go-w "$INC"
-echo "== staged size"; du -sh "$INC/usr/local" "$INC/usr/share/plymouth" "$INC/etc/skel"
+echo "== staged size"; du -sh "$INC/usr/share/plymouth" "$INC/etc/skel"
