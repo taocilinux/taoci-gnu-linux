@@ -1,7 +1,10 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
-    rm -f /etc/skel/.config/glaze/sway.conf.glaze-image /etc/profile.d/taoci-theme.sh.glaze-image
+    for conf in /etc/skel/.config/glaze/sway.conf /etc/profile.d/taoci-theme.sh; do
+        rm -f "$conf.glaze-image"
+        [ ! -f "$conf.glaze-local" ] || mv -f "$conf.glaze-local" "$conf"
+    done
     links=/var/lib/glaze-desktop/usr-local-links
     if [ -z "$2" ]; then
         /usr/libexec/glaze/migrate-usr-local
