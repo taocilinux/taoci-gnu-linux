@@ -7,12 +7,14 @@
 
 # Taoci GNU/Linux
 
-Taoci GNU/Linux is a rolling distribution based on Debian testing (forky). It
-ships its own kernel (`linux-image-taoci`, tuned for responsiveness and low
-memory), its own desktop environment, [Glaze](https://github.com/taocilinux/GlazeDE),
-a Btrfs + Snapper installer default, its own system tools, and the Taoci APT
-repository (`https://repo.taocilinux.org/apt`) layered over Debian testing.
-`taoci-base` carries the release identity, APT sources and pins.
+Taoci GNU/Linux is a desktop distribution with its own releases, currently 26.12. A release is a frozen set of
+packages from Debian testing (forky), served from our own repository at `repo.taocilinux.org`, so an installed
+system never asks Debian's servers for anything. Security fixes and new versions of our packages are added to it
+every day, and the next release arrives with a normal `apt upgrade`.
+
+On top of that sit our own kernel (`linux-image-taoci`, tuned for responsiveness and low memory), our own desktop,
+[Glaze](https://github.com/taocilinux/GlazeDE), our own apps, and a Btrfs install that takes a snapshot around every
+APT run, so a bad update can be undone from the boot menu.
 
 | Directory | What it is |
 |---|---|
@@ -23,7 +25,9 @@ repository (`https://repo.taocilinux.org/apt`) layered over Debian testing.
 | `glaze/packaging/taocilinux/image/` | live-build recipe for the live ISO. |
 | `build/` | Build scripts for the x86_64 live ISO (see below). |
 
-Status: early beta. Developed and tested on aarch64 in QEMU. The x86_64 build has not been tested on real hardware yet.
+Status: early beta. The x86_64 image is built every night the code changed, and only published after it boots to the desktop in a virtual machine. It has not been tested on real hardware yet.
+
+Download: [iso.taocilinux.org](https://iso.taocilinux.org)
 
 ## Desktop source
 
