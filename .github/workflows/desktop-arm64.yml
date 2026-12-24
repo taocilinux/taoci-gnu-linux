@@ -6,7 +6,7 @@ name: Desktop packages (arm64)
 on:
   workflow_dispatch:
   push:
-    branches: [beta, glaze-arm64]
+    branches: [beta]
     paths:   # packages/glaze/sources
       - glaze/Cargo.lock
       - glaze/Cargo.toml
