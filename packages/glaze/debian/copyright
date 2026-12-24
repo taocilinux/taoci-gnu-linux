@@ -9,7 +9,7 @@ with these exceptions:
 
   glaze-mark.svg and the Glaze symbols in the shell and in Settings are drawn from outlines of the Ma Shan Zheng
   typeface, Copyright 2018 The Ma Shan Zheng Project Authors (https://github.com/googlefonts/mashanzheng), under the
-  SIL Open Font License 1.1.
+  SIL Open Font License 1.1, which follows the MIT licence below.
 
   wallpapers/core/cave-sun-rays.jpg is a photograph by Bruno van der Kraan
   (https://unsplash.com/photos/v2HgNzRDfII) under the Unsplash License (https://unsplash.com/license). It may be
@@ -37,3 +37,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------

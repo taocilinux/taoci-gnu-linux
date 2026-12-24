@@ -21,9 +21,9 @@ data/login/glaze-login-theme usr/libexec/glaze
 data/login/io.github.taocilinux.glaze.login-theme.policy usr/share/polkit-1/actions
 packaging/sway/sway.conf etc/skel/.config/glaze
 packaging/taocilinux/etc/profile.d/taoci-theme.sh etc/profile.d
-debian/files/glaze.desktop usr/share/wayland-sessions
-debian/files/glaze-x11.desktop usr/share/xsessions
-debian/files/glaze-settings.desktop usr/share/applications
-debian/files/glaze-login-session usr/lib/taoci
-debian/files/migrate-usr-local usr/libexec/glaze
-debian/files/usr-local.list usr/share/glaze
+debian/extra/glaze.desktop usr/share/wayland-sessions
+debian/extra/glaze-x11.desktop usr/share/xsessions
+debian/extra/glaze-settings.desktop usr/share/applications
+debian/extra/glaze-login-session usr/lib/taoci
+debian/extra/migrate-usr-local usr/libexec/glaze
+debian/extra/usr-local.list usr/share/glaze

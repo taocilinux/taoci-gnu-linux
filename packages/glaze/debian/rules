@@ -24,7 +24,7 @@ override_dh_auto_build:
 
 # Generators, contact sheets and editor files are not used at run time
 override_dh_install:
-	dh_install -X.py -Xcontact-sheet -X.vectorcraft -XREADME.md -XLICENSE.md
+	dh_install -X.py -Xcontact-sheet -X.vectorcraft -XREADME.md -XLICENSE.md -XOFL-
 	chmod 755 debian/glaze-desktop/usr/lib/taoci/glaze-login-session debian/glaze-desktop/usr/libexec/glaze/*
 
 execute_after_dh_install:
@@ -36,4 +36,4 @@ execute_after_dh_install:
 
 # Taoci drops /usr/share/doc at install time except for this file (taoci-base, 50-taoci-nodoc)
 execute_after_dh_installdocs:
-	cat target/rust-licences.txt >> debian/glaze-desktop/usr/share/doc/glaze-desktop/copyright
+	cat assets/OFL-MaShanZheng.txt target/rust-licences.txt >> debian/glaze-desktop/usr/share/doc/glaze-desktop/copyright
