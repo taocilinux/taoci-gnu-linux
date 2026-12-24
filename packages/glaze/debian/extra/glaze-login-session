@@ -4,7 +4,14 @@
 export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}"
 # virtio-gpu without virgl: software cursors are more reliable.
-export WLR_NO_HARDWARE_CURSORS=1
+if systemd-detect-virt -q --vm; then export WLR_NO_HARDWARE_CURSORS=1; fi
+state="${XDG_STATE_HOME:-$HOME/.local/state}/glaze"
+log="$state/session.log"
+if mkdir -p "$state" 2>/dev/null; then
+    [ ! -f "$log" ] || mv -f "$log" "$log.old"
+else
+    log=/dev/null
+fi
 # The safe graphics entry takes priority over the opt-in Xorg session.
 backend=""
 case " $(cat /proc/cmdline 2>/dev/null) " in
@@ -13,8 +20,8 @@ case " $(cat /proc/cmdline 2>/dev/null) " in
 esac
 [ -n "$backend" ] || backend="${GLAZE_BACKEND:-$(cat "$HOME/.config/glaze/session-backend" 2>/dev/null)}"
 case "$backend" in
-    x11) exec startx /usr/bin/glaze-session run --x11 -- "vt${XDG_VTNR:-1}" -keeptty >"$HOME/session.log" 2>&1 ;;
+    x11) exec startx /usr/bin/glaze-session run --x11 -- "vt${XDG_VTNR:-1}" -keeptty >"$log" 2>&1 ;;
     glaze|sway) ;;
     *) backend=sway ;;
 esac
-exec glaze-session run --backend "$backend" >"$HOME/session.log" 2>&1
+exec glaze-session run --backend "$backend" >"$log" 2>&1
