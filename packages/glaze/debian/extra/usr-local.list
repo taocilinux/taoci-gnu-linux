@@ -1,4 +1,4 @@
-# Glaze files the Taoci 26.12 images (up to 23 December 2026) copied into /usr/local. No package owns them.
+# Glaze files the Taoci 26.12 images (up to 24 December 2026) copied into /usr/local. No package owns them.
 # migrate-usr-local removes these files, then the directories (trailing slash) that are empty.
 /usr/local/bin/glaze
 /usr/local/bin/glaze-compositor
@@ -12,6 +12,9 @@
 /usr/local/share/applications/glaze-settings.desktop
 /usr/local/share/glaze/LICENSE-MIT
 /usr/local/share/glaze/assets/LICENSE.md
+/usr/local/share/glaze/assets/OFL-MaShanZheng.txt
+/usr/local/share/glaze/assets/glaze-lockup-on-dark.svg
+/usr/local/share/glaze/assets/glaze-lockup.svg
 /usr/local/share/glaze/assets/glaze-mark.svg
 /usr/local/share/glaze/assets/glazede.png
 /usr/local/share/glaze/assets/glazede.vectorcraft
