@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Taoci Viewer patches on a rebranded Loupe 48.1 tree (rebrand-gnome.py run with old binary name set to a dummy)."""
+"""Taoci Viewer patches on a rebranded Loupe 49.2 tree (rebrand-gnome.py run with old binary name set to a dummy)."""
 import re
 def sub(p, a, b, n=1):
     t = open(p).read(); assert a in t, (p, a); open(p, 'w').write(t.replace(a, b, n))
@@ -53,5 +53,5 @@ if 'StartupWMClass' not in t: t = t.replace('Type=Application', 'Type=Applicatio
 t = t.replace('Categories=GNOME;GTK;', 'Categories=GTK;')
 open('data/org.taoci.Viewer.desktop.in.in', 'w').write(t)
 sub('src/lib.rs', 'pub mod config;', 'pub mod config;\npub mod taoci_theme;')
-sub('src/about.rs', '.developer_name(gettext("The GNOME Project"))', '.developer_name("Taoci GNU/Linux")\n        .comments("Based on Loupe 48.1 by the GNOME Project.")')
+sub('src/about.rs', '.developer_name(gettext("The GNOME Project"))', '.developer_name("Taoci GNU/Linux")\n        .comments("Based on Loupe 49.2 by the GNOME Project.")')
 sub('src/about.rs', '.version(config::VERSION)', '.version(format!("{}-taoci1", config::VERSION))')

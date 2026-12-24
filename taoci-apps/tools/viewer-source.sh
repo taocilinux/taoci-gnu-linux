@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write the Taoci Viewer source tree to DIR: Loupe 48.1 at its pinned commit, renamed, patched and themed.
+# Write the Taoci Viewer source tree to DIR: Loupe 49.2 at its pinned commit, renamed, patched and themed.
 # The repository carries only the changes, the upstream tree is fetched. Needs git, python3 and network.
 #   viewer-source.sh DIR [--vendor]
 # --vendor also unpacks the Rust crates of Cargo.lock into DIR/vendor, so the build needs no network, and writes
@@ -7,7 +7,7 @@
 set -euo pipefail
 APPS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="${1:?usage: viewer-source.sh DIR [--vendor]}"
-COMMIT=49f380844da7f381d47a12a290de804c5cda0b05   # tag 48.1
+COMMIT=8cdd9988f1a822bf94df2ca29853f6b45c42f864   # tag 49.2
 
 rm -rf "$DIR"; git init -q "$DIR"; cd "$DIR"
 git fetch -q --depth 1 https://gitlab.gnome.org/GNOME/loupe.git "$COMMIT"

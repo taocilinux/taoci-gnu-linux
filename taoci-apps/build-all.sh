@@ -51,7 +51,7 @@ app_terminal() { step "Taoci Terminal (foot 1.21.0 fork)"
 app_text()       { step "Taoci Text (GNOME Text Editor 48.3 fork)"; build_meson taoci-text; $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; }
 app_calculator() { step "Taoci Calculator (GNOME Calculator 48.1 fork)"; build_meson taoci-calculator -Ddoc=false; $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; $SUDO ldconfig; }
 app_monitor()    { step "Taoci Monitor (GNOME System Monitor 48.1 fork)"; build_meson taoci-monitor; $SUDO glib-compile-schemas $PREFIX/share/glib-2.0/schemas; }
-app_viewer()     { step "Taoci Viewer (Loupe 48.1 fork, Rust: needs cargo >= 1.80 and crates.io access)"
+app_viewer()     { step "Taoci Viewer (Loupe 49.2 fork, Rust: needs cargo >= 1.85 and crates.io access)"
   # The repo ships the patch scripts, not the Loupe tree: tools/viewer-source.sh fetches and patches it.
   local src="$BUILD/loupe"; rm -rf "$BUILD/b-viewer"
   "$HERE/tools/viewer-source.sh" "$src"

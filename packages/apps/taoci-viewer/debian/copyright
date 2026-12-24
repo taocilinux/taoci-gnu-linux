@@ -4,7 +4,7 @@ Upstream-Contact: Christopher Davis <christopherdavis@gnome.org>
                   Sophie Herold <sophieherold@gnome.org>
 Source: https://gitlab.gnome.org/GNOME/loupe
 Comment:
- Taoci Viewer is a fork of Loupe 48.1 (commit 49f380844da7f381d47a12a290de804c5cda0b05).
+ Taoci Viewer is a fork of Loupe 49.2 (commit 8cdd9988f1a822bf94df2ca29853f6b45c42f864).
  The changes are made at build time by rebrand-gnome.py and patch-viewer.py in
  https://github.com/taocilinux/taoci-gnu-linux/tree/beta/taoci-apps/tools
  .

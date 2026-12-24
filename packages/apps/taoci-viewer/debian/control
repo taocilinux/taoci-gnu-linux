@@ -15,7 +15,7 @@ Build-Depends:
  libseccomp-dev (>= 2.5),
  meson (>= 0.59),
  python3,
- rustc (>= 1.80),
+ rustc (>= 1.85),
 Standards-Version: 4.7.2
 Homepage: https://github.com/taocilinux/taoci-gnu-linux
 
@@ -29,4 +29,4 @@ Depends:
 Description: Taoci image viewer
  The image viewer of Taoci GNU/Linux, with zoom, rotation, cropping,
  metadata and printing. Images are decoded in sandboxed glycin loaders. A
- fork of Loupe 48 with the Taoci theme, installable next to the original.
+ fork of Loupe 49 with the Taoci theme, installable next to the original.
