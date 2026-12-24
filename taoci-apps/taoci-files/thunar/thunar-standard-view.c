@@ -1500,6 +1500,10 @@ thunar_standard_view_update_selected_files (ThunarStandardView *standard_view,
 
   /* determine the tree paths for the given files */
   paths = thunar_standard_view_model_get_paths_for_files (standard_view->model, files_to_select);
+
+  /* unselect all previously selected files - this may free the "files_to_select" list */
+  (*THUNAR_STANDARD_VIEW_GET_CLASS (standard_view)->unselect_all) (standard_view);
+
   if (G_LIKELY (paths != NULL))
     {
       /* determine the first path */
@@ -2156,15 +2160,20 @@ thunar_standard_view_reload (ThunarView *view,
       file = thunar_folder_get_corresponding_file (folder);
 
       if (thunar_file_exists (file))
-        thunar_folder_reload (folder, reload_info);
-      else
-        thunar_standard_view_current_directory_destroy (file, standard_view);
-    }
+        {
+          thunar_folder_reload (folder, reload_info);
 
-  /* if directory specific settings are enabled, apply them. the reload might have been triggered */
-  /* specifically to ensure that any change in these settings is applied */
-  if (standard_view->priv->directory_specific_settings)
-    thunar_standard_view_apply_directory_specific_settings (standard_view, standard_view->priv->current_directory);
+          /* if directory specific settings are enabled, apply them. the reload might have been triggered */
+          /* specifically to ensure that any change in these settings is applied */
+          if (standard_view->priv->directory_specific_settings)
+            thunar_standard_view_apply_directory_specific_settings (standard_view, standard_view->priv->current_directory);
+        }
+      else
+        {
+          /* This will just load the parent or home directory instead */
+          thunar_standard_view_current_directory_destroy (file, standard_view);
+        }
+    }
 }
 
 
@@ -2456,6 +2465,7 @@ thunar_standard_view_update_statusbar_text_idle (gpointer data)
   GList              *selected_items_tree_path_list;
   GtkTreeIter         iter;
   ThunarFile         *file;
+  gchar              *statusbar_text;
 
   _thunar_return_val_if_fail (THUNAR_IS_STANDARD_VIEW (standard_view), FALSE);
 
@@ -2478,6 +2488,22 @@ thunar_standard_view_update_statusbar_text_idle (gpointer data)
       if (thunar_standard_view_model_get_folder (standard_view->model) == NULL)
         return FALSE;
 
+      /* search mode active */
+      if (standard_view->priv->search_query != NULL)
+        {
+          gint num_files;
+
+          g_object_get (G_OBJECT (standard_view->model), "num-files", &num_files, NULL);
+
+          statusbar_text = g_strdup_printf (ngettext ("%d file found", "%d files found", num_files), num_files);
+          thunar_standard_view_set_statusbar_text (standard_view, statusbar_text);
+          g_free (statusbar_text);
+
+          g_object_notify_by_pspec (G_OBJECT (standard_view), standard_view_props[PROP_STATUSBAR_TEXT]);
+
+          return FALSE;
+        }
+
       standard_view->priv->statusbar_job = thunar_io_jobs_load_statusbar_text_for_folder (standard_view, thunar_standard_view_model_get_folder (standard_view->model));
 
       g_signal_connect (standard_view->priv->statusbar_job, "error", G_CALLBACK (thunar_standard_view_update_statusbar_text_error), standard_view);
@@ -2487,8 +2513,6 @@ thunar_standard_view_update_statusbar_text_idle (gpointer data)
     }
   else if (selected_items_tree_path_list->next == NULL) /* only one item selected */
     {
-      gchar *statusbar_text;
-
       /* resolve the iter for the single path */
       gtk_tree_model_get_iter (GTK_TREE_MODEL (standard_view->model), &iter, selected_items_tree_path_list->data);
 
@@ -2549,7 +2573,7 @@ thunar_standard_view_update_statusbar_text (ThunarStandardView *standard_view)
   /* restart a new one, this way we avoid multiple update when
    * the user is pressing a key to scroll */
   standard_view->priv->statusbar_text_idle_id =
-  g_timeout_add_full (G_PRIORITY_LOW, 50, thunar_standard_view_update_statusbar_text_idle,
+  g_timeout_add_full (G_PRIORITY_DEFAULT, 50, thunar_standard_view_update_statusbar_text_idle,
                       standard_view, NULL);
 }
 
@@ -4612,7 +4636,8 @@ void
 thunar_standard_view_set_searching (ThunarStandardView *standard_view,
                                     gchar              *search_query)
 {
-  GtkTreeView *tree_view = NULL;
+  GtkTreeView  *tree_view = NULL;
+  ThunarFolder *model_folder;
 
   /* can be called from a change in the path entry when the tab switches and a new directory is set
    * which in turn sets a new location (see thunar_window_notebook_switch_page) */
@@ -4635,9 +4660,12 @@ thunar_standard_view_set_searching (ThunarStandardView *standard_view,
    */
   g_object_set (G_OBJECT (gtk_bin_get_child (GTK_BIN (standard_view))), "model", NULL, NULL);
 
-  g_object_ref (G_OBJECT (thunar_standard_view_model_get_folder (standard_view->model))); /* temporarily hold a reference so the folder doesn't get deleted */
-  thunar_standard_view_model_set_folder (standard_view->model, thunar_standard_view_model_get_folder (standard_view->model), search_query);
-  g_object_unref (G_OBJECT (thunar_standard_view_model_get_folder (standard_view->model))); /* reference no longer needed */
+  model_folder = thunar_standard_view_model_get_folder (standard_view->model);
+  if (model_folder != NULL)
+    g_object_ref (G_OBJECT (model_folder)); /* temporarily hold a reference so the folder doesn't get deleted */
+  thunar_standard_view_model_set_folder (standard_view->model, model_folder, search_query);
+  if (model_folder != NULL)
+    g_object_unref (G_OBJECT (model_folder)); /* reference no longer needed */
 
   /* reconnect our model to the view */
   g_object_set (G_OBJECT (gtk_bin_get_child (GTK_BIN (standard_view))), "model", standard_view->model, NULL);

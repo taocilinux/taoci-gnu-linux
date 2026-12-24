@@ -123,7 +123,7 @@ class DriversWindow(ToolWindow):
     def show(self, found):
         self.status.set_visible(False)
         g = group("Drivers for this computer",
-                  "Everything here comes from the Debian and Taoci repositories. Installed drivers start after a restart.")
+                  "Everything here comes from the Taoci repositories. Installed drivers start after a restart.")
         if not found:
             g.add(Adw.ActionRow(title="No extra drivers needed", subtitle="Your hardware works with the drivers already installed."))
         for f in found:
@@ -185,4 +185,4 @@ class DriversWindow(ToolWindow):
 
 
 def main(argv):
-    return run_app("org.taoci.Drivers", DriversWindow, argv)
+    return run_app("org.taoci.drivers", DriversWindow, argv)

@@ -30,9 +30,14 @@ def _run(cmd, timeout=60):
 
 
 # ---------------------------------------------------------------- apt
+# Metapackages the image leaves out while it has the program itself: this part decides "installed" and is what gets removed.
+MAIN_PART = {"libreoffice": "libreoffice-core"}
+
+
 def apt_installed_set():
     rc, out, _ = _run(["dpkg-query", "-W", "-f=${Package} ${db:Status-Abbrev}\n"])
-    return {l.split()[0] for l in out.splitlines() if len(l.split()) >= 2 and l.split()[1].startswith("ii")}
+    inst = {l.split()[0] for l in out.splitlines() if len(l.split()) >= 2 and l.split()[1].startswith("ii")}
+    return inst | {meta for meta, part in MAIN_PART.items() if part in inst}
 
 
 def apt_search(query, limit=60):
@@ -116,7 +121,7 @@ def apt_cmd(action, pid):
     base = pre + APT_ENV + ["apt-get", "-y"]
     if action == "install":
         return base + ["install", "--no-install-recommends", pid]
-    return base + ["remove", pid]
+    return base + ["remove", MAIN_PART.get(pid, pid)]
 
 
 def apt_update_cmd():
@@ -293,6 +298,8 @@ CURATED = {
     "System": [("apt", "gparted", "GParted", "Partition editor"), ("apt", "htop", "htop", "Process viewer"), ("apt", "obs-studio", "OBS Studio", "Screen recording and streaming"),
                ("flatpak", "com.github.tchx84.Flatseal", "Flatseal", "Flatpak permissions")],
 }
+# Catalogue entries from Flathub whose APT package the image may already have; that one is listed then.
+APT_TWIN = {"org.mozilla.firefox": "firefox", "org.mozilla.Thunderbird": "thunderbird"}
 CATEGORIES = ["Featured"] + list(CURATED)
 
 
@@ -304,6 +311,8 @@ def category_items(cat):
     apt_in, fp_in = apt_installed_set(), (flatpak_installed_ids() if flatpak_available() else set())
     res = []
     for src, pid, name, summ in pool:
+        if APT_TWIN.get(pid) in apt_in:
+            src, pid = "apt", APT_TWIN[pid]
         if src == "flatpak" and not flatpak_available():
             continue
         res.append(Pkg(src, pid, name, summ, pid in (apt_in if src == "apt" else fp_in), "", "flathub" if src == "flatpak" else ""))

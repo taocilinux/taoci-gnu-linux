@@ -1525,7 +1525,17 @@ thunar_action_manager_action_open_location (ThunarActionManager *action_mgr)
     return TRUE;
 
   for (lp = action_mgr->files_to_process; lp != NULL; lp = lp->next)
-    gfiles = g_list_prepend (gfiles, thunar_file_get_file (THUNAR_FILE (lp->data)));
+    {
+      ThunarFile *file = lp->data;
+      if (thunar_file_exists (file))
+        gfiles = g_list_prepend (gfiles, thunar_file_get_file (file));
+      else
+        {
+          GError *error = g_error_new (G_FILE_ERROR, G_FILE_ERROR_NOENT, _("File does not exist anymore"));
+          thunar_dialogs_show_error (action_mgr->widget, error, _("Failed to open location for \"%s\""), thunar_file_get_display_name (file));
+          g_error_free (error);
+        }
+    }
 
   thunar_window_open_files_in_location (THUNAR_WINDOW (action_mgr->widget), gfiles);
 
@@ -1658,7 +1668,7 @@ thunar_action_manager_append_menu_item (ThunarActionManager      *action_mgr,
 
     case THUNAR_ACTION_MANAGER_ACTION_OPEN_IN_TAB:
       n = action_mgr->n_files_to_process > 0 ? action_mgr->n_files_to_process : 1;
-      label_text = g_strdup_printf (ngettext (action_entry->menu_item_label_text, "Open in %d New _Tabs", n), n);
+      label_text = g_strdup_printf (ngettext ("Open in new _Tab", "Open in %d New _Tabs", n), n);
       tooltip_text = g_strdup_printf (ngettext ("Open the selected directory in new tab",
                                                 "Open the selected directories in %d new tabs", n),
                                       n);
@@ -1669,7 +1679,7 @@ thunar_action_manager_append_menu_item (ThunarActionManager      *action_mgr,
 
     case THUNAR_ACTION_MANAGER_ACTION_OPEN_IN_WINDOW:
       n = action_mgr->n_files_to_process > 0 ? action_mgr->n_files_to_process : 1;
-      label_text = g_strdup_printf (ngettext (action_entry->menu_item_label_text, "Open in %d New _Windows", n), n);
+      label_text = g_strdup_printf (ngettext ("Open in new _Window", "Open in %d New _Windows", n), n);
       tooltip_text = g_strdup_printf (ngettext ("Open the selected directory in new window",
                                                 "Open the selected directories in %d new windows", n),
                                       n);
@@ -1707,7 +1717,7 @@ thunar_action_manager_append_menu_item (ThunarActionManager      *action_mgr,
       if (!show_item && !force)
         return NULL;
 
-      label_text = ngettext (action_entry->menu_item_label_text, "Ma_ke Links", action_mgr->n_files_to_process);
+      label_text = ngettext ("Ma_ke Link", "Ma_ke Links", action_mgr->n_files_to_process);
       tooltip_text = ngettext ("Create a symbolic link for the selected file",
                                "Create a symbolic link for each selected file", action_mgr->n_files_to_process);
       item = xfce_gtk_menu_item_new (label_text, tooltip_text, action_entry->accel_path, action_entry->callback,
@@ -2391,6 +2401,10 @@ thunar_action_manager_append_custom_actions (ThunarActionManager *action_mgr,
   _thunar_return_val_if_fail (THUNAR_IS_ACTION_MANAGER (action_mgr), FALSE);
   _thunar_return_val_if_fail (GTK_IS_MENU (menu), FALSE);
 
+  /* This may occur when the thunar-window is build */
+  if (G_UNLIKELY (action_mgr->files_to_process == NULL))
+    return FALSE;
+
   /* determine the toplevel window we belong to */
   window = gtk_widget_get_toplevel (action_mgr->widget);
 
@@ -2400,10 +2414,6 @@ thunar_action_manager_append_custom_actions (ThunarActionManager *action_mgr,
   g_object_unref (provider_factory);
 
   if (G_UNLIKELY (providers == NULL))
-    return FALSE;
-
-  /* This may occur when the thunar-window is build */
-  if (G_UNLIKELY (action_mgr->files_to_process == NULL))
     return FALSE;
 
   /* load the menu items offered by the menu providers */
@@ -2666,7 +2676,7 @@ thunar_action_manager_action_trash_delete (ThunarActionManager *action_mgr)
   /* when shift modifier is pressed, we delete (as well via context menu) */
   if (gtk_get_current_event_state (&event_state) && (event_state & GDK_SHIFT_MASK) != 0)
     thunar_action_manager_action_delete (action_mgr);
-  else if (thunar_g_vfs_is_uri_scheme_supported ("trash") && !thunar_file_is_trashed (action_mgr->current_directory))
+  else if (thunar_action_manager_show_trash (action_mgr))
     thunar_action_manager_action_move_to_trash (action_mgr);
   else
     thunar_action_manager_action_delete (action_mgr);

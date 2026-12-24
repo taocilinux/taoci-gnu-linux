@@ -122,7 +122,9 @@ g_app_info_compare (gpointer a,
 
 
 static void
-thunar_sendto_model_load (ThunarSendtoModel *sendto_model)
+thunar_sendto_model_load_pattern (ThunarSendtoModel *sendto_model,
+                                  const gchar       *pattern,
+                                  const gchar       *skip)
 {
 #ifdef HAVE_GIO_UNIX
   GDesktopAppInfo *app_info = NULL;
@@ -134,9 +136,15 @@ thunar_sendto_model_load (ThunarSendtoModel *sendto_model)
   gchar   **mime_types;
 
   /* lookup all sendto .desktop files */
-  specs = xfce_resource_match (XFCE_RESOURCE_DATA, "Thunar/sendto/*.desktop", TRUE);
+  specs = xfce_resource_match (XFCE_RESOURCE_DATA, pattern, TRUE);
   for (n = 0; specs[n] != NULL; ++n)
     {
+      if (g_strcmp0 (specs[n], skip) == 0)
+        {
+          g_free (specs[n]);
+          continue;
+        }
+
       /* lookup the absolute path to the .desktop file */
       path = xfce_resource_lookup (XFCE_RESOURCE_DATA, specs[n]);
       if (G_LIKELY (path != NULL))
@@ -179,6 +187,17 @@ thunar_sendto_model_load (ThunarSendtoModel *sendto_model)
       g_free (path);
     }
   g_free (specs);
+}
+
+
+
+static void
+thunar_sendto_model_load (ThunarSendtoModel *sendto_model)
+{
+  thunar_sendto_model_load_pattern (sendto_model, "taoci-files/sendto/*.desktop", NULL);
+
+  /* targets of other packages and of the user, without the mail target that Debian's thunar installs as well */
+  thunar_sendto_model_load_pattern (sendto_model, "Thunar/sendto/*.desktop", "Thunar/sendto/thunar-sendto-email.desktop");
 }
 
 

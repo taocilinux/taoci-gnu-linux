@@ -460,7 +460,7 @@ static void
 thunar_window_recent_reload (GtkRecentManager *recent_manager,
                              ThunarWindow     *window);
 static void
-thunar_window_catfish_dialog_configure (GtkWidget *entry);
+thunar_window_catfish_dialog_configure (ThunarWindow *window);
 static gboolean
 thunar_window_paned_notebooks_update_orientation (ThunarWindow *window);
 static void
@@ -1256,6 +1256,7 @@ thunar_window_init (ThunarWindow *window)
   window->trash_infobar = gtk_info_bar_new ();
   gtk_grid_attach (GTK_GRID (window->view_box), window->trash_infobar, 0, 2, 1, 1);
   window->trash_infobar_restore_button = gtk_info_bar_add_button (GTK_INFO_BAR (window->trash_infobar), _("Restore Selected Items"), RESTORE);
+  gtk_widget_set_sensitive (window->trash_infobar_restore_button, FALSE);
   window->trash_infobar_empty_button = gtk_info_bar_add_button (GTK_INFO_BAR (window->trash_infobar), _("Empty Trash"), EMPTY);
   g_signal_connect (window->trash_infobar,
                     "response",
@@ -2405,6 +2406,7 @@ thunar_window_switch_current_view (ThunarWindow *window,
   GSList        *view_bindings;
   ThunarFile    *current_directory;
   ThunarHistory *history;
+  gchar         *search_query;
 
   _thunar_return_if_fail (THUNAR_IS_WINDOW (window));
   _thunar_return_if_fail (THUNAR_IS_VIEW (new_view));
@@ -2435,6 +2437,11 @@ thunar_window_switch_current_view (ThunarWindow *window,
   view_bindings = window->view_bindings;
   window->view_bindings = NULL;
   g_slist_free_full (view_bindings, g_object_unref);
+
+  /* exit search mode (if the view has no ongoing search operation) */
+  search_query = thunar_standard_view_get_search_query (THUNAR_STANDARD_VIEW (new_view));
+  if (search_query == NULL && window->search_query != NULL)
+    thunar_window_action_cancel_search (window);
 
   /* update the directory of the current window */
   current_directory = thunar_navigator_get_current_directory (THUNAR_NAVIGATOR (new_view));
@@ -2511,15 +2518,13 @@ thunar_window_switch_current_view (ThunarWindow *window,
   if (thunar_file_is_trash (window->current_directory))
     gtk_widget_set_sensitive (window->trash_infobar_empty_button, thunar_file_get_item_count (window->current_directory) > 0);
 
-  /* if the view has an ongoing search operation take that into account, otherwise cancel the current search (if there is one) */
-  if (thunar_standard_view_get_search_query (THUNAR_STANDARD_VIEW (window->view)) != NULL)
+  /* if the view has an ongoing search operation, take that into account */
+  if (search_query != NULL)
     {
-      gchar *str = g_strjoin (NULL, thunar_util_get_search_prefix (), thunar_standard_view_get_search_query (THUNAR_STANDARD_VIEW (window->view)), NULL);
+      gchar *str = g_strjoin (NULL, thunar_util_get_search_prefix (), search_query, NULL);
       thunar_window_resume_search (window, str);
       g_free (str);
     }
-  else if (window->search_query != NULL)
-    thunar_window_action_cancel_search (window);
 
   /* switch to the new view */
   thunar_window_notebook_set_current_tab (window, gtk_notebook_page_num (GTK_NOTEBOOK (window->notebook_selected), window->view));
@@ -2643,6 +2648,10 @@ thunar_window_notebook_page_removed (GtkWidget    *notebook,
   /* drop connected signals */
   g_signal_handlers_disconnect_by_data (page, window);
 
+  /* skip selecting another page when the window is being destroyed */
+  if (gtk_widget_in_destruction (GTK_WIDGET (window)))
+    return;
+
   n_pages = gtk_notebook_get_n_pages (GTK_NOTEBOOK (notebook));
   if (n_pages == 0)
     {
@@ -2665,8 +2674,7 @@ thunar_window_notebook_page_removed (GtkWidget    *notebook,
       /* page from the other notebook was removed */
       if (notebook != window->notebook_selected)
         thunar_window_paned_notebooks_switch (window);
-      else
-        /* this page removed -> select next page */
+      else /* this page removed -> select next page */
         thunar_window_notebook_select_current_page (window);
 
       /* update tab visibility */
@@ -3670,6 +3678,8 @@ thunar_window_reset_view_type_idle_destroyed (gpointer data)
 gboolean
 thunar_window_action_cancel_search (ThunarWindow *window)
 {
+  ThunarApplication *application;
+
   _thunar_return_val_if_fail (THUNAR_IS_LOCATION_BAR (window->location_bar), FALSE);
   _thunar_return_val_if_fail (THUNAR_IS_WINDOW (window), FALSE);
 
@@ -3707,6 +3717,11 @@ thunar_window_action_cancel_search (ThunarWindow *window)
 
   /* bring back the original location bar style (relevant if the bar is hidden) */
   thunar_window_update_location_bar_visible (window);
+
+  /* tidy up memory after a search */
+  application = thunar_application_get ();
+  thunar_application_malloc_trim_on_idle (application);
+  g_object_unref (application);
 
   /* required in case of shortcut activation, in order to signal that the accel key got handled */
   return TRUE;
@@ -3935,6 +3950,14 @@ thunar_window_action_reload (ThunarWindow *window,
   gboolean result;
 
   _thunar_return_val_if_fail (THUNAR_IS_WINDOW (window), FALSE);
+
+  if (window->directory_specific_settings)
+    {
+      /* If required, swap the view-type (e.g. directory specific settings changed in other window) */
+      GType view_type = thunar_window_view_type_for_directory (window, window->current_directory);
+      if (window->view_type != view_type)
+        thunar_window_replace_view (window, window->view, view_type);
+    }
 
   /* force the view to reload */
   g_signal_emit (G_OBJECT (window), window_signals[RELOAD], 0, TRUE, &result);
@@ -6067,16 +6090,20 @@ thunar_window_update_standalone_image_preview (ThunarWindow *window)
 
   if (window->preview_image_pixbuf != NULL)
     {
-      const gchar *display_name = thunar_file_get_display_name (selected_files->data);
-      gchar       *file_size = thunar_file_get_size_string_formatted (selected_files->data, file_size_binary);
-
       image_preview_update (window->right_pane, NULL, window->right_pane_preview_image);
-      if (display_name != NULL)
-        gtk_label_set_text (GTK_LABEL (window->right_pane_image_label), display_name);
-      gtk_widget_show (window->right_pane_size_label);
-      gtk_label_set_text (GTK_LABEL (window->right_pane_size_value), file_size);
 
-      g_free (file_size);
+      if (selected_files != NULL)
+        {
+          const gchar *display_name = thunar_file_get_display_name (selected_files->data);
+          gchar       *file_size = thunar_file_get_size_string_formatted (selected_files->data, file_size_binary);
+
+          if (display_name != NULL)
+            gtk_label_set_text (GTK_LABEL (window->right_pane_image_label), display_name);
+          gtk_widget_show (window->right_pane_size_label);
+          gtk_label_set_text (GTK_LABEL (window->right_pane_size_value), file_size);
+
+          g_free (file_size);
+        }
     }
   else
     {
@@ -6207,20 +6234,27 @@ thunar_window_recent_reload (GtkRecentManager *recent_manager,
 
 
 static void
-thunar_window_catfish_dialog_configure (GtkWidget *entry)
+thunar_window_catfish_dialog_configure (ThunarWindow *window)
 {
-  GError    *err = NULL;
-  gchar     *argv[4];
-  GdkScreen *screen;
-  char      *display = NULL;
+  GError           *err = NULL;
+  gchar            *argv[5];
+  GdkScreen        *screen;
+  char             *display = NULL;
+  g_autofree gchar *search_path = NULL;
+  g_autofree gchar *search_path_arg = g_strdup ("--path=");
+
+  search_path = g_file_get_path (thunar_file_get_file (window->current_directory));
+  if (search_path != NULL)
+    search_path_arg = g_strconcat (search_path_arg, search_path, NULL);
 
   /* prepare the argument vector */
   argv[0] = (gchar *) "catfish";
-  argv[1] = THUNAR_WINDOW (entry)->search_query;
-  argv[2] = (gchar *) "--start";
-  argv[3] = NULL;
+  argv[1] = window->search_query;
+  argv[2] = search_path_arg;
+  argv[3] = (gchar *) "--start";
+  argv[4] = NULL;
 
-  screen = gtk_widget_get_screen (entry);
+  screen = gtk_widget_get_screen (GTK_WIDGET (window));
 
   if (screen != NULL)
     display = g_strdup (gdk_display_get_name (gdk_screen_get_display (screen)));
@@ -6228,7 +6262,7 @@ thunar_window_catfish_dialog_configure (GtkWidget *entry)
   /* invoke the configuration interface of Catfish */
   if (!g_spawn_async (NULL, argv, NULL, G_SPAWN_SEARCH_PATH, thunar_setup_display_cb, display, NULL, &err))
     {
-      thunar_dialogs_show_error (entry, err, _("Failed to launch search with Catfish"));
+      thunar_dialogs_show_error (window, err, _("Failed to launch search with Catfish"));
       g_error_free (err);
     }
 

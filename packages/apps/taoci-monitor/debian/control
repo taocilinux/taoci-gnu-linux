@@ -1,0 +1,37 @@
+Source: taoci-monitor
+Section: utils
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ appstream,
+ desktop-file-utils,
+ gettext,
+ gsettings-desktop-schemas-dev,
+ libadwaita-1-dev (>= 1.6),
+ libcatch2-dev,
+ libglib2.0-dev,
+ libgtk-4-dev (>= 4.12),
+ libgtkmm-4.0-dev,
+ libgtop2-dev (>= 2.41.2),
+ librsvg2-dev,
+ libsystemd-dev,
+ libxml2-dev,
+ meson (>= 0.57),
+ pkgconf,
+ polkitd,
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-monitor
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ taoci-icon-theme,
+Recommends:
+ pkexec,
+Description: Taoci process and system resource monitor
+ Shows processes, CPU, memory, network and disk use, and file systems. A
+ fork of GNOME System Monitor 48 with the Taoci theme, installable next to
+ the original.

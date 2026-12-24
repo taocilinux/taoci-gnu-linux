@@ -1,1 +1,1 @@
-i18n.gettext('gnome-text-editor', preset: 'glib')
+i18n.gettext('taoci-text', preset: 'glib')

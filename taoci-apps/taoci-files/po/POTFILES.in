@@ -123,7 +123,7 @@ plugins/thunar-uca/thunar-uca-chooser.ui
 plugins/thunar-wallpaper/twp-provider.c
 
 org.taoci.Files.desktop.in.in
-thunar-bulk-rename.desktop.in.in
-thunar/thunar-settings.desktop.in
+org.taoci.Files.BulkRename.desktop.in.in
+thunar/org.taoci.Files.Settings.desktop.in
 org.taoci.Files.appdata.xml.in
 org.taoci.Files.policy.in.in

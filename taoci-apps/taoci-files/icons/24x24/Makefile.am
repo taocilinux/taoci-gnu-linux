@@ -1,4 +1,4 @@
-stockdir = $(datadir)/icons/hicolor/24x24/stock/navigation
+stockdir = $(datadir)/taoci-files/icons/hicolor/24x24/stock/navigation
 stock_DATA =								\
 	stock_folder-copy.png						\
 	stock_folder-move.png

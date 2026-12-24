@@ -7,6 +7,8 @@
   <summary>View current processes and monitor system state</summary>
   <developer id="org.taoci"><name>Taoci GNU/Linux</name></developer>
   <description><p>Taoci Monitor shows processes, resources and disks of Taoci GNU/Linux. It is a fork of GNOME System Monitor.</p></description>
+  <url type="homepage">https://github.com/taocilinux/taoci-gnu-linux</url>
+  <url type="bugtracker">https://github.com/taocilinux/taoci-gnu-linux/issues</url>
   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <releases><release version="48.1" date="2025-05-01"/></releases>

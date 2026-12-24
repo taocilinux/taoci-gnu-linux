@@ -12,6 +12,6 @@ Licence: GPL-3.0-or-later (see `COPYING`); upstream copyright headers are kept. 
   app id `org.taoci.Calculator`, GSettings schema `org.taoci.calculator`, resources, desktop file
   (`StartupWMClass=org.taoci.Calculator`), icon, title and About dialog ("Taoci Calculator", "Based on GNOME Calculator 48.1").
 - `src/taoci-theme-adw.c` + `src/taoci-{light,dark}.css` (from `../theme/adw.css.in`): Taoci theme following AdwStyleManager dark.
-- The search provider, help, docs and tests are not built. Internal shared libraries (libgcalc, libgci) keep their
-  upstream names and install to `/usr/local/lib` (same version as Debian's, so compatible).
-- Build: `meson setup build --prefix=/usr/local -Dwerror=false -Ddoc=false`; see `../build-all.sh`.
+- `gcalccmd` is called `taoci-calccmd`, Debian's gnome-calculator installs the original name.
+- The search provider, help, docs and tests are not built. The Debian package (`../../packages/apps/taoci-calculator`)
+  also leaves out the gcalc and gci libraries, the app has its own static one.

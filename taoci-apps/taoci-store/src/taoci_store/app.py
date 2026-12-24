@@ -36,7 +36,7 @@ def load_theme():
 
 
 def combined_search(q, sel):
-    """Debian + Flathub results; Flathub falls back to the web API, then to the curated list (offline)."""
+    """APT + Flathub results; Flathub falls back to the web API, then to the curated list (offline)."""
     res = []
     if sel in (0, 1):
         res += backends.apt_search(q)
@@ -61,7 +61,7 @@ class Row(Gtk.Box):
         head = Gtk.Box(spacing=8)
         title = Gtk.Label(label=pkg.name, xalign=0, ellipsize=Pango.EllipsizeMode.END)
         title.add_css_class("heading")
-        pill = Gtk.Label(label="Flathub" if pkg.source == "flatpak" else "Debian"); pill.add_css_class("caption"); pill.add_css_class("taoci-pill")
+        pill = Gtk.Label(label="Flathub" if pkg.source == "flatpak" else "Taoci"); pill.add_css_class("caption"); pill.add_css_class("taoci-pill")
         head.append(title); head.append(pill)
         if pkg.version:
             v = Gtk.Label(label=pkg.version, xalign=0); v.add_css_class("dim-label"); v.add_css_class("caption"); head.append(v)
@@ -109,7 +109,7 @@ class Window(Adw.ApplicationWindow):
         self.search = Gtk.SearchEntry(placeholder_text="Search apps", hexpand=True, width_chars=16)
         self.search.connect("activate", self.do_search)
         self.search.connect("search-changed", self.search_changed)
-        self.mode = Gtk.DropDown.new_from_strings(["All sources", "Debian", "Flathub"])
+        self.mode = Gtk.DropDown.new_from_strings(["All sources", "Taoci", "Flathub"])
         self.mode.set_tooltip_text("Filter by source")
         self.mode.connect("notify::selected", lambda *_: self.reload())
         self.tabs = {}
@@ -185,7 +185,7 @@ class Window(Adw.ApplicationWindow):
             if ok:
                 GLib.idle_add(self.reload)
         if backends.apt_lists_empty():
-            GLib.idle_add(self.show_banner, "Debian package lists are empty. Run 'sudo apt update' (Update all in the Updates tab does it too).")
+            GLib.idle_add(self.show_banner, "Package lists are empty. Run 'sudo apt update' (Update all in the Updates tab does it too).")
 
     def show_banner(self, text):
         self.banner.set_title(text or ""); self.banner.set_revealed(bool(text))
@@ -280,7 +280,7 @@ class Window(Adw.ApplicationWindow):
             getattr(box, f"set_margin_{m}")(18)
         info = Gtk.Label(label="Loading...", xalign=0, wrap=True, selectable=True, yalign=0, vexpand=True)
         title = Gtk.Label(label=pkg.name, xalign=0, css_classes=["title-2"])
-        meta = Gtk.Label(label=("Flathub" if pkg.source == "flatpak" else "Debian") + "  |  " + pkg.pid, xalign=0, css_classes=["dim-label", "caption"])
+        meta = Gtk.Label(label=("Flathub" if pkg.source == "flatpak" else "Taoci") + "  |  " + pkg.pid, xalign=0, css_classes=["dim-label", "caption"])
         box.append(title); box.append(meta); box.append(info)
         sc = Gtk.ScrolledWindow(vexpand=True); sc.set_child(box); tv.set_content(sc)
         dlg.set_child(tv); dlg.present(self)
@@ -348,8 +348,8 @@ class Window(Adw.ApplicationWindow):
             child = child.get_next_sibling()
         steps = []
         if names:
-            steps.append((backends.apt_update_cmd(), "Refreshing Debian lists"))
-            steps.append((backends.apt_upgrade_cmd(names), "Debian updates"))
+            steps.append((backends.apt_update_cmd(), "Refreshing package lists"))
+            steps.append((backends.apt_upgrade_cmd(names), "System updates"))
         if fp:
             steps.append((backends.flatpak_update_cmd(), "Flatpak updates"))
         def nxt(ok=True):
@@ -382,7 +382,7 @@ class App(Adw.Application):
 
     def about(self, *_):
         d = Adw.AboutDialog(application_name="Taoci Store", application_icon=APP_ID, developer_name="Taoci GNU/Linux",
-                            version=VERSION, comments="Browse and install apps from Debian and Flathub.\nTaoci GNU/Linux",
+                            version=VERSION, comments="Browse and install apps from Taoci and Flathub.\nTaoci GNU/Linux",
                             license_type=Gtk.License.GPL_3_0)
         d.present(self.props.active_window)
 

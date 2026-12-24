@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+# Debian's thunar, which thunar-archive-plugin and thunar-volman pull in, offers org.freedesktop.FileManager1 too, and
+# with two files for one name in the same directory it is chance which one "Show in folder" starts. Thunar itself stays usable.
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+	f=/usr/share/dbus-1/services/org.xfce.Thunar.FileManager1.service
+	dpkg-divert --package taoci-files --add --rename --divert $f.thunar $f >/dev/null
+fi
+
+#DEBHELPER#
+
+exit 0

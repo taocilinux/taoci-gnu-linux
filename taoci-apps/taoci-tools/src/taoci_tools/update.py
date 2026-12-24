@@ -57,7 +57,7 @@ class UpdateWindow(ToolWindow):
         self.install_btn = button("Install updates", self.ask_install, suggested=True)
         self.install_btn.set_sensitive(False)
         self.header.pack_end(self.install_btn)
-        self.status = Adw.StatusPage(icon_name="system-software-update-symbolic", title="Looking for updates…")
+        self.status = Adw.StatusPage(icon_name="software-update-available-symbolic", title="Looking for updates…")
         self.box.append(self.status)
         self.groups = []
         self.plan = None
@@ -164,4 +164,4 @@ class UpdateWindow(ToolWindow):
 
 
 def main(argv):
-    return run_app("org.taoci.Update", UpdateWindow, argv)
+    return run_app("org.taoci.update", UpdateWindow, argv)

@@ -7,6 +7,8 @@
   <summary>Edit text files</summary>
   <developer id="org.taoci"><name>Taoci GNU/Linux</name></developer>
   <description><p>Taoci Text is the text editor of Taoci GNU/Linux, a fork of GNOME Text Editor.</p></description>
+  <url type="homepage">https://github.com/taocilinux/taoci-gnu-linux</url>
+  <url type="bugtracker">https://github.com/taocilinux/taoci-gnu-linux/issues</url>
   <launchable type="desktop-id">@app_id@.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <provides><binary>taoci-text</binary></provides>
