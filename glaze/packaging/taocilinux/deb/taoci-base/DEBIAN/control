@@ -4,7 +4,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Taoci GNU/Linux
-Depends: base-files, ca-certificates, glaze-desktop | taoci-desktop, taoci-tuning, taoci-grub-theme, rsyslog, logrotate
+Depends: base-files, ca-certificates, glaze-desktop | taoci-desktop, taoci-apps | taoci-default-apps, taoci-tuning, taoci-grub-theme, rsyslog, logrotate
 Conflicts: kiln-base
 Replaces: kiln-base
 Recommends: mokutil, unattended-upgrades, flatpak, fastfetch, earlyoom, fwupd, command-not-found, plocate, systemd-timesyncd
