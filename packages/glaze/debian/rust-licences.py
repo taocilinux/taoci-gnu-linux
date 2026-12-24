@@ -16,10 +16,10 @@ out, core = sys.argv[1], sys.argv[2:]
 crates = {}
 for args in (core, ["--manifest-path", "apps/glaze-shell/Cargo.toml"], ["--manifest-path", "apps/glaze-settings/Cargo.toml"]):
     tree = subprocess.run(
-        ["cargo", "tree", "--locked", "--edges", "normal", "--prefix", "none", "--no-dedupe", "--format", "{p}\t{l}", *args],
+        ["cargo", "tree", "--locked", "--edges", "normal", "--prefix", "none", "--format", "{p}\t{l}", *args],
         check=True, capture_output=True, text=True).stdout
     for line in filter(None, tree.splitlines()):
-        package, licence = line.split("\t")
+        package, licence = line.removesuffix(" (*)").split("\t")  # (*) marks a crate that was listed before
         name, version, *rest = package.split(" ", 2)
         path = re.search(r"\((/.*)\)", rest[0]) if rest else None
         if path and "/vendor/" not in path[1]:
