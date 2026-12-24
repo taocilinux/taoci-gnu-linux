@@ -148,7 +148,8 @@ CTL
   rm -rf "$d"
 }
 meta linux-image-taoci "linux-image-${KREL} (= ${PKGVER})" "Taoci GNU/Linux kernel image (metapackage)"
-meta linux-headers-taoci "linux-headers-${KREL} (= ${PKGVER}), linux-image-taoci (= ${PKGVER})" \
+# gcc and make: Taoci installs no recommended packages, and without /usr/bin/cc no DKMS driver builds
+meta linux-headers-taoci "linux-headers-${KREL} (= ${PKGVER}), linux-image-taoci (= ${PKGVER}), gcc, make" \
   "Header files for the Taoci GNU/Linux kernel (metapackage)"
 
 # ---- 7. DKMS: the proprietary drivers Taoci's driver manager offers must build against this kernel
