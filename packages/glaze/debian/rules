@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+# build-debs.sh puts this directory into a copy of glaze/ and sets CARGO_HOME. Crates come from crates.io, checked
+# against the Cargo.lock files.
+export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/glaze-desktop --remap-path-prefix=$(CARGO_HOME)=/usr/share/cargo
+
+CORE := --features glaze-service/dbus \
+	-p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-x11 -p taoci-care
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+# The tests run in CI, they need a session bus and a display.
+override_dh_auto_test:
+
+override_dh_auto_clean:
+	rm -rf target
+
+override_dh_auto_build:
+	cargo build --locked --release $(CORE)
+	cargo build --locked --release --target-dir target --manifest-path apps/glaze-shell/Cargo.toml
+	cargo build --locked --release --target-dir target --manifest-path apps/glaze-settings/Cargo.toml
+	python3 -I debian/rust-licences.py target/rust-licences.txt $(CORE)
+
+# Generators, drafts, contact sheets and editor files are not used at run time
+override_dh_install:
+	dh_install -X.py -Xcontact-sheet -Xwallpapers/draft -X.vectorcraft -XREADME.md -XLICENSE.md -XOFL-
+	chmod 755 debian/glaze-desktop/usr/lib/taoci/glaze-login-session debian/glaze-desktop/usr/libexec/glaze/*
+
+execute_after_dh_install:
+	for c in glaze glaze-session; do \
+	    install -Dm644 packaging/completions/$$c.bash debian/glaze-desktop/usr/share/bash-completion/completions/$$c; \
+	    install -Dm644 packaging/completions/$$c.zsh debian/glaze-desktop/usr/share/zsh/vendor-completions/_$$c; \
+	done
+	find debian/glaze-desktop/usr/share/glaze -type d -empty -delete
+
+# Taoci drops /usr/share/doc at install time except for this file (taoci-base, 50-taoci-nodoc)
+execute_after_dh_installdocs:
+	cat assets/OFL-MaShanZheng.txt target/rust-licences.txt >> debian/glaze-desktop/usr/share/doc/glaze-desktop/copyright

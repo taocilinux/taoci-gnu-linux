@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+# The images also placed two files in /etc that are now conffiles. dpkg would stop and ask about any version other than
+# the packaged one, even in an unattended upgrade. Move them out of its way: the postinst drops the known, unedited
+# ones and puts an edited one back.
+set_aside() {
+    [ -f "$1" ] || return 0
+    case " $2 " in
+        *" $(md5sum < "$1" | cut -d' ' -f1) "*) mv -f "$1" "$1.glaze-image" ;;
+        *) mv -f "$1" "$1.glaze-local" ;;
+    esac
+}
+if [ "$1" = install ] && [ -z "$2" ]; then
+    set_aside /etc/skel/.config/glaze/sway.conf \
+        "f7e74381cf666f0c4546e8ab530f8687 ad768965de814ade7d73142a1ec7056b 0e65699fbbc4f071cc9698b7adfdccd8"
+    set_aside /etc/profile.d/taoci-theme.sh \
+        "f2bc28226f4bfb935d848714d2382244 ee95eee0b138151e1de7c2517ca54d19 16f72989047b77d935208df223d27678"
+fi
+#DEBHELPER#
