@@ -16,4 +16,4 @@ if [ -d /usr/share/plymouth/themes/taoci ]; then
   plymouth-set-default-theme taoci || true
   update-initramfs -u || true
 fi
-# Live user's home: first-boot defaults come from /etc/skel (bash_profile, sway.conf)
+# Live user's home: first-boot defaults come from /etc/skel (bash_profile)

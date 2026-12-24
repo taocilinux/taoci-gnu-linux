@@ -1,8 +1,6 @@
-# Taoci GNU/Linux: Debian's profile for the login screen blocks the files that give it the Glaze look, and the
-# session list in /usr/local. Read access only.
+# Taoci GNU/Linux: Debian's profile for the login screen blocks the files that give it the Glaze look.
+# Read access only.
 /etc/xdg/lightdm/ r,
 /etc/xdg/lightdm/** r,
 /etc/xdg/gtk-3.0/settings.ini r,
 /usr/share/glaze/login/** r,
-/usr/local/share/wayland-sessions/ r,
-/usr/local/share/wayland-sessions/* r,

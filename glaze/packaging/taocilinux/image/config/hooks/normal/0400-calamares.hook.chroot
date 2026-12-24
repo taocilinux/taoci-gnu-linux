@@ -10,7 +10,7 @@ if ! command -v calamares >/dev/null 2>&1; then
 fi
 [ -f "$CAL/settings.conf" ] || { echo "0400-calamares: $CAL/settings.conf missing" >&2; exit 1; }
 
-chmod 0755 /usr/bin/taoci-install /usr/lib/taoci/calamares-finalize /usr/lib/taoci/calamares-autologin /usr/lib/taoci/login-screen /usr/lib/taoci/glaze-login-session /usr/lib/taoci/desktop-install /usr/lib/taoci/desktop-failed-notice /usr/lib/taoci/taoci-live-hint
+chmod 0755 /usr/bin/taoci-install /usr/lib/taoci/calamares-finalize /usr/lib/taoci/calamares-autologin /usr/lib/taoci/login-screen /usr/lib/taoci/desktop-install /usr/lib/taoci/desktop-failed-notice /usr/lib/taoci/taoci-live-hint
 
 # Module directory of this architecture's calamares build (Debian: /usr/lib/<triplet>/calamares/modules).
 MODDIR="$(dirname "$(dpkg -L calamares | grep -m1 '/calamares/modules/welcome/module.desc$')")"

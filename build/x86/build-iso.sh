@@ -5,7 +5,7 @@
 #
 # On the HOST (any Linux, WSL2, Git Bash with Docker Desktop): builds the Docker image `taoci-builder` from
 # build/x86/Dockerfile, then runs this same script inside it with `docker run --privileged`.
-# Inside the container (--in-container, done for you): stage 1 compiles Glaze and the Taoci apps, stage 2 runs live-build.
+# Inside the container (--in-container, done for you): stage 1 compiles the Taoci apps, stage 2 runs live-build.
 #
 # Output: ./out/taoci-gnulinux-amd64[-slim].iso and ./out/<iso>.sha256   (./out is relative to the repo root).
 # Environment: TAOCI_KERNEL_DEBS (dir with kernel/build-kernel.sh output, baked in instead of the Taoci archive's kernel),
@@ -72,22 +72,8 @@ log "copying sources to $WORK"
 mkdir -p "$WORK"
 rsync -a --delete --exclude .git --exclude 'target' --exclude 'out' --exclude '__pycache__' --exclude '*.pyc' \
   "$SRC/" "$WORK/"
-# ---- stage 1a: Glaze (Rust). Keep Cargo output in the volume between runs.
-log "stage 1a: Glaze (release)"
-cd "$WORK/glaze"
-CARGO_TARGET_DIR=/work/target-root cargo build --locked --release -j"$(nproc)" \
-  --features glaze-service/dbus -p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-x11 -p taoci-care
-mkdir -p target
-ln -sfn /work/target-root/release target/release
-for app in glaze-shell glaze-settings; do
-  target="/work/target-${app#glaze-}"
-  CARGO_TARGET_DIR="$target" cargo build --locked --release -j"$(nproc)" --manifest-path "apps/$app/Cargo.toml"
-  mkdir -p "apps/$app/target"
-  ln -sfn "$target/release" "apps/$app/target/release"
-done
-
-# ---- stage 1b: Taoci apps (taoci-apps/build-all.sh logic; build deps are already in the image)
-log "stage 1b: Taoci apps (Files, Terminal, Text, Calculator, Monitor, Viewer, Store, Tools)"
+# ---- stage 1: Taoci apps (taoci-apps/build-all.sh logic; build deps are already in the image)
+log "stage 1: Taoci apps (Files, Terminal, Text, Calculator, Monitor, Viewer, Store, Tools)"
 export TAOCI_SKIP_DEPS=1 BUILD=/work/taoci-apps-build JOBS="$(nproc)"
 mkdir -p "$BUILD"
 bash "$WORK/taoci-apps/build-all.sh"
@@ -95,7 +81,7 @@ bash "$WORK/taoci-apps/build-all.sh"
 # ---- stage 2: stage the tree into the live-build config and build the ISO
 log "stage 2: live-build (amd64)"
 IMG="$WORK/glaze/packaging/taocilinux/image"
-GLAZE_REPO="$WORK/glaze" GLAZE_PREFIX=/nonexistent TAOCI_LOCAL=/usr/local bash "$IMG/stage.sh"
+TAOCI_LOCAL=/usr/local bash "$IMG/stage.sh"
 export TAOCI_ARCH=amd64 TAOCI_ISO_WORK=/work/iso TAOCI_ISO_OUT="$OUT" TAOCI_NO_LOCK=1 TAOCI_MIN_FREE_GB=14
 bargs=(); [ "$SLIM" = 1 ] && bargs+=(--slim); [ "$KEEP" = 1 ] && bargs+=(--keep)
 bash "$IMG/build.sh" ${bargs[@]+"${bargs[@]}"}

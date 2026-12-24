@@ -9,9 +9,5 @@ apt-get install -y --no-install-recommends $debs
 rm $debs
 echo taoci > /etc/hostname
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
-# Glaze: installed from the built tarball if present (see README: .deb packaging is a TODO)
-if [ -f /usr/share/taoci/glaze-session.tar.gz ]; then
-  tar -xzf /usr/share/taoci/glaze-session.tar.gz -C /usr/local
-fi
 # Window buttons default (usr/share/glib-2.0/schemas/90_taoci.gschema.override)
 glib-compile-schemas /usr/share/glib-2.0/schemas

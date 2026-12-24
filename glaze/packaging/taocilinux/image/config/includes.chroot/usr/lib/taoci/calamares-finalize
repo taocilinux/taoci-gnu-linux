@@ -36,14 +36,12 @@ if [ -n "$NEW_USER" ] && getent passwd "$NEW_USER" >/dev/null 2>&1; then
   group="$(id -gn "$NEW_USER")"
   # create the directories first, owned by the user (install -D would leave ~/.config owned by root)
   install -d -o "$NEW_USER" -g "$group" "$home" "$home/.config" "$home/.config/glaze"
-  for f in .bash_profile .config/glaze/sway.conf; do
-    if [ -e "/etc/skel/$f" ] && [ ! -e "$home/$f" ]; then
-      install -m 0644 -o "$NEW_USER" -g "$group" "/etc/skel/$f" "$home/$f"
-    fi
-  done
+  if [ -e /etc/skel/.bash_profile ] && [ ! -e "$home/.bash_profile" ]; then
+    install -m 0644 -o "$NEW_USER" -g "$group" /etc/skel/.bash_profile "$home/.bash_profile"
+  fi
   # The compositor choice is the same as in the live image (/usr/lib/taoci/glaze-login-session): taoci.session= on
   # the kernel cmdline, else ~/.config/glaze/session-backend.
-  [ -x /usr/local/bin/glaze-session ] || log "warning: /usr/local/bin/glaze-session missing in the installed system"
+  [ -x /usr/bin/glaze-session ] || log "warning: /usr/bin/glaze-session missing in the installed system"
   log "user $NEW_USER: sudo, Glaze session"
 else
   log "warning: new user '$NEW_USER' not found; skipped sudo and session setup"
