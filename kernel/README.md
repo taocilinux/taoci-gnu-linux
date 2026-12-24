@@ -23,6 +23,7 @@ upload. The scheduler is mainline EEVDF; `patches/series` is where a patch set w
   metapackages, DKMS check. `--source-version`, `--rev`, `--skip-dkms`.
 - `publish-incoming.sh`: stages a build at `https://iso.taocilinux.org/kernel/<krel>_<pkgver>/` and
   writes `kernel/latest`.
+- `boot-test.sh`: boots a build in QEMU and loads a list of drivers. A build that fails is not published.
 - `nightly-kernel.sh`: cron entry. Rebuilds when forky's `linux` version or the fragment/patches change.
 - `mok/gen-mok.sh`: one-time Secure Boot key setup, run by the maintainer on their own machine.
 
