@@ -1215,7 +1215,10 @@ thunar_details_view_key_press_event (GtkTreeView       *tree_view,
       /* Allow default actions to handle this case */
       GTK_WIDGET_CLASS (thunar_details_view_parent_class)->key_press_event (GTK_WIDGET (tree_view), event);
       stopPropagation = TRUE;
-      break;
+
+      /* Directly return here, since this view might not exist anymore after a directory change */
+      gtk_tree_path_free (path);
+      return stopPropagation;
     }
 
   gtk_tree_path_free (path);
@@ -1237,6 +1240,9 @@ thunar_details_view_row_activated (GtkTreeView       *tree_view,
   GtkWidget           *window;
 
   _thunar_return_if_fail (THUNAR_IS_DETAILS_VIEW (details_view));
+
+  /* ensure that the path is selected on double-click events */
+  thunar_details_view_select_path (THUNAR_STANDARD_VIEW (details_view), path);
 
   window = gtk_widget_get_toplevel (GTK_WIDGET (details_view));
   action_mgr = thunar_window_get_action_manager (THUNAR_WINDOW (window));
@@ -1309,7 +1315,7 @@ thunar_details_view_row_changed (GtkTreeView       *tree_view,
 {
   _thunar_return_if_fail (THUNAR_IS_DETAILS_VIEW (details_view));
 
-  gtk_widget_queue_draw (GTK_WIDGET (details_view));
+  gtk_widget_queue_draw (GTK_WIDGET (details_view->tree_view));
 }
 
 

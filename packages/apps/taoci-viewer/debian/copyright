@@ -1,0 +1,130 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Loupe
+Upstream-Contact: Christopher Davis <christopherdavis@gnome.org>
+                  Sophie Herold <sophieherold@gnome.org>
+Source: https://gitlab.gnome.org/GNOME/loupe
+Comment:
+ Taoci Viewer is a fork of Loupe 49.2 (commit 8cdd9988f1a822bf94df2ca29853f6b45c42f864).
+ The changes are made at build time by rebrand-gnome.py and patch-viewer.py in
+ https://github.com/taocilinux/taoci-gnu-linux/tree/beta/taoci-apps/tools
+ .
+ The program links Rust crates statically. Their names, versions and licence
+ texts are in /usr/share/taoci-viewer/crate-licences.txt.gz.
+
+Files: *
+Copyright: 2020-2025 The Loupe Team
+           2026 Taoci GNU/Linux contributors
+License: GPL-3+
+
+Files:  src/decoder/formats/glycin_proxy.rs
+	src/decoder/formats/svg.rs
+	src/util/gettext.rs
+	src/widgets/print.rs
+	src/widgets/print_preview.rs
+Copyright: 2023 Sophie Herold <sophieherold@gnome.org>
+License: GPL-3+
+
+Files:  src/main.rs
+Copyright: 2020-2023 Christopher Davis <christopherdavis@gnome.org>
+	   2022-2023 Sophie Herold <sophieherold@gnome.org>
+License: GPL-3+
+
+Files: src/widgets/image_page.rs
+       src/widgets/properties_view.rs
+Copyright: 2022-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+License: GPL-3+
+
+Files:  src/decoder/tiling.rs
+	src/widgets/drag_overlay.rs
+Copyright: 2023 Sophie Herold <sophieherold@gnome.org>
+	   2023 FineFindus
+License: GPL-3+
+
+Files: src/about.rs
+Copyright: 2023 Christopher Davis <christopherdavis@gnome.org>
+           2023 Sophie Herold <sophieherold@gnome.org>
+License: GPL-3+
+
+Files: src/widgets/image_view.rs
+Copyright: 2020-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022 Elton A Rodrigues
+           2022 Maximiliano Sandoval R
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+           2023 FineFindus
+           2023 Huan Nguyen
+           2023 Philipp Kiemle
+License: GPL-3+
+
+Files: src/widgets/window.rs
+Copyright: 2020-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022 Elton A Rodrigues
+           2022 Maximiliano Sandoval R
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+           2023 FineFindus
+           2023 Huan Thieu Nguyen
+           2023 Lubosz Sarnecki
+           2023 Sabri Ünal
+           2023 qwel
+License: GPL-3+
+
+Files: src/file_model.rs
+Copyright: 2022-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+           2023 Gage Berz
+License: GPL-3+
+
+Files: src/application.rs
+Copyright: 2020-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022-2023 Sabri Ünal
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+           2023 Huan Nguyen
+License: GPL-3+
+
+Files: src/widgets/image.rs
+Copyright: 2021-2023 Christopher Davis <christopherdavis@gnome.org>
+           2022 Maximiliano Sandoval R
+           2022-2023 Sophie Herold <sophieherold@gnome.org>
+           2023 Lubosz Sarnecki
+License: GPL-3+
+
+Files: src/widgets/sliding_view.rs
+Copyright: 2023 Christopher Davis <christopherdavis@gnome.org>
+           2023 Lubosz Sarnecki
+           2023 Sophie Herold <sophieherold@gnome.org>
+License: GPL-3+
+
+Files: data/org.taoci.Viewer.metainfo.xml.in.in
+Copyright: 2023 The Loupe Team
+License: CC0-1.0
+
+Files: debian/*
+Copyright: 2026 Taoci GNU/Linux contributors
+License: GPL-3+
+
+License: GPL-3+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: CC0-1.0
+ To the extent possible under law, the author(s) have dedicated all
+ copyright and related and neighboring rights to this software to the
+ public domain worldwide. This software is distributed without any
+ warranty.
+ .
+ You should have received a copy of the CC0 Public Domain Dedication
+ along with this software. If not, see
+ <https://creativecommons.org/publicdomain/zero/1.0/>.
+ .
+ On Debian systems, the complete text of the CC0 Public Domain
+ Dedication can be found in `/usr/share/common-licenses/CC0-1.0’.

@@ -210,6 +210,7 @@ def wrap_label(text, css=None):
 
 
 def run_app(app_id, make_window, argv):
+    """app_id is the name of the desktop file, shells find the window's icon by it."""
     app = Adw.Application(application_id=app_id, flags=Gio.ApplicationFlags.NON_UNIQUE)
 
     def activate(a):

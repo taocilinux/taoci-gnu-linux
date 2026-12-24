@@ -27,6 +27,9 @@
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
 #endif
+#ifdef HAVE_MALLOC_H
+#include <malloc.h>
+#endif
 #ifdef HAVE_MEMORY_H
 #include <memory.h>
 #endif
@@ -51,6 +54,7 @@
 #include "thunar/thunar-gobject-extensions.h"
 #include "thunar/thunar-gtk-extensions.h"
 #include "thunar/thunar-io-jobs.h"
+#include "thunar/thunar-job-operation-history.h"
 #include "thunar/thunar-preferences.h"
 #include "thunar/thunar-private.h"
 #include "thunar/thunar-progress-dialog.h"
@@ -252,6 +256,9 @@ struct _ThunarApplication
 
   guint dbus_owner_id_xfce;
   guint dbus_owner_id_fdo;
+
+  /* reference to the global job operation history */
+  ThunarJobOperationHistory *job_operation_history;
 };
 
 
@@ -325,6 +332,9 @@ thunar_application_init (ThunarApplication *application)
 
   g_application_set_flags (G_APPLICATION (application), G_APPLICATION_HANDLES_COMMAND_LINE);
   g_application_add_main_option_entries (G_APPLICATION (application), option_entries);
+
+  /* keep a reference of the global job operation history */
+  application->job_operation_history = thunar_job_operation_history_get_default ();
 }
 
 
@@ -478,6 +488,9 @@ thunar_application_shutdown (GApplication *gapp)
 
   /* remove the dbus service */
   g_clear_pointer (&application->dbus_service, g_object_unref);
+
+  /* release job operation history */
+  g_object_unref (application->job_operation_history);
 
   G_APPLICATION_CLASS (thunar_application_parent_class)->shutdown (gapp);
 }
@@ -1707,7 +1720,9 @@ thunar_application_process_files_finish (ThunarBrowser *browser,
                                        thunar_file_get_display_name (file));
         }
 
-      /* stop processing files */
+      /* unset the startup ids and stop processing any files */
+      for (GList *lp = application->files_to_launch; lp != NULL; lp = lp->next)
+        g_object_set_qdata (G_OBJECT (lp->data), thunar_application_startup_id_quark, NULL);
       thunar_g_list_free_full (application->files_to_launch);
       application->files_to_launch = NULL;
     }
@@ -1754,14 +1769,14 @@ thunar_application_process_files_finish (ThunarBrowser *browser,
         }
 
       application->force_new_window = FALSE;
+
+      /* unset the startup id */
+      if (startup_id != NULL)
+        g_object_set_qdata (G_OBJECT (file), thunar_application_startup_id_quark, NULL);
+
+      /* release the file */
+      g_object_unref (file);
     }
-
-  /* unset the startup id */
-  if (startup_id != NULL)
-    g_object_set_qdata (G_OBJECT (file), thunar_application_startup_id_quark, NULL);
-
-  /* release the file */
-  g_object_unref (file);
 
   /* release the application */
   g_application_release (G_APPLICATION (application));
@@ -2443,7 +2458,7 @@ unlink_stub (GList *source_path_list,
  * @parent      : a #GdkScreen, a #GtkWidget or %NULL.
  * @file_list   : the list of #ThunarFile<!---->s that should be deleted.
  * @permanently : whether to unlink the files permanently.
- * @warn        : whether to warn the user if deleting permanently.
+ * @warn        : whether to warn the user if moving files to trash.
  * @log_mode    : log mode
  *
  * Deletes all files in the @file_list and takes care of all user interaction.
@@ -2464,7 +2479,7 @@ thunar_application_unlink_files (ThunarApplication           *application,
 {
   GtkWidget *dialog;
   GtkWidget *message_area;
-  GtkWindow *window;
+  GtkWindow *window = NULL;
   GdkScreen *screen;
   GList     *path_list = NULL;
   GList     *lp;
@@ -2494,7 +2509,7 @@ thunar_application_unlink_files (ThunarApplication           *application,
     return FALSE;
 
   /* ask the user to confirm if deleting permanently */
-  if (G_UNLIKELY (permanently) && warn)
+  if (G_UNLIKELY (permanently))
     {
       /* parse the parent pointer */
       screen = thunar_util_parse_parent (parent, &window);
@@ -2559,12 +2574,6 @@ thunar_application_unlink_files (ThunarApplication           *application,
         }
       else
         operation_canceled = TRUE;
-    }
-  else if (G_UNLIKELY (permanently))
-    {
-      thunar_application_launch (application, parent, "edit-delete",
-                                 _("Deleting files..."), unlink_stub,
-                                 path_list, path_list, TRUE, FALSE, log_mode, NULL);
     }
   else if (G_LIKELY (!permanently) && warn)
     {
@@ -2765,7 +2774,7 @@ thunar_application_empty_trash (ThunarApplication *application,
                                 const gchar       *startup_id)
 {
   GtkWidget *dialog;
-  GtkWindow *window;
+  GtkWindow *window = NULL;
   GdkScreen *screen;
   GList      file_list;
   gint       response;
@@ -2912,4 +2921,29 @@ thunar_application_get_thumbnail_cache (ThunarApplication *application)
     application->thumbnail_cache = thunar_thumbnail_cache_new ();
 
   return g_object_ref (application->thumbnail_cache);
+}
+
+
+
+static gboolean
+thunar_application_malloc_trim_idle (gpointer application_ptr)
+{
+#ifdef __GLIBC__
+  /* Workaround to make the kernel reclaim memory which is not used by Thunar anymore. */
+  /* When using glibc, after releasing bigger memory chunks it seems to be required to call that 'garbage collector'. */
+  /* More information here: https://gitlab.xfce.org/xfce/thunar/-/issues/1552#note_101990 */
+  malloc_trim (0);
+#endif
+
+  return FALSE;
+}
+
+
+
+void
+thunar_application_malloc_trim_on_idle (ThunarApplication *application)
+{
+  _thunar_return_if_fail (THUNAR_IS_APPLICATION (application));
+
+  g_idle_add (thunar_application_malloc_trim_idle, application);
 }

@@ -2,7 +2,7 @@
 Type=Application
 Name=Taoci Store
 GenericName=Software
-Comment=Browse and install apps from Debian and Flathub
+Comment=Browse and install apps from Taoci and Flathub
 Exec=taoci-store
 Icon=org.taoci.Store
 Terminal=false

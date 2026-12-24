@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] || [ "$1" = abort-install ]; then
+	f=/usr/share/dbus-1/services/org.xfce.Thunar.FileManager1.service
+	dpkg-divert --package taoci-files --remove --rename --divert $f.thunar $f >/dev/null
+fi
+
+#DEBHELPER#
+
+exit 0

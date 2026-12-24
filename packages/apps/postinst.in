@@ -1,0 +1,56 @@
+#!/bin/sh
+set -e
+
+# Taoci images from before this package carried the app as loose files under /usr/local. PATH and XDG_DATA_DIRS
+# search that before /usr, so the old copy would hide this one. The list is what the 26.12 image put there for
+# this app: f file, l symlink, u enabled unit pointing at it, d directory (only when nothing is left in it).
+clean_usr_local() {
+	removed='' libs=''
+	while read -r kind path target; do
+		case $kind in
+			f) if [ ! -f "$path" ] || [ -L "$path" ]; then continue; fi ;;
+			l) if [ ! -L "$path" ]; then continue; fi ;;
+			u) if [ "$(readlink "$path")" != "$target" ]; then continue; fi ;;
+			d) if [ -n "$removed" ]; then rmdir "$path" 2>/dev/null || true; fi; continue ;;
+			caches) if [ -n "$removed" ]; then refresh_caches; fi; continue ;;
+		esac
+		rm -f "$path"
+		removed=1
+		case $path in *.so|*.so.*) libs=1 ;; esac
+	done <<LIST
+@LIST@
+LIST
+}
+
+# What is left in /usr/local (Glaze, the admin's own files) keeps working, and nothing stale hides /usr.
+refresh_caches() {
+	d=/usr/local/share/glib-2.0/schemas
+	if [ -e $d/gschemas.compiled ]; then
+		rm -f $d/gschemas.compiled
+		set -- $d/*.xml
+		if [ -e "$1" ]; then
+			set -- /usr/lib/*/glib-2.0/glib-compile-schemas
+			"$1" $d || true
+		fi
+	fi
+	d=/usr/local/share/applications
+	if [ -e $d/mimeinfo.cache ]; then
+		rm -f $d/mimeinfo.cache
+		set -- $d/*.desktop
+		if [ -e "$1" ] && command -v update-desktop-database >/dev/null; then
+			update-desktop-database -q $d || true
+		fi
+	fi
+	# without a cache GTK reads the directory itself
+	rm -f /usr/local/share/icons/hicolor/icon-theme.cache
+	if [ -n "$libs" ]; then dpkg-trigger --no-await ldconfig; fi
+}
+
+# Once, when the package first arrives. Files that show up there later are the admin's.
+if [ "$1" = configure ] && [ -z "$2" ]; then
+	clean_usr_local
+fi
+
+#DEBHELPER#
+
+exit 0

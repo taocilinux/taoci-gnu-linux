@@ -1,3 +1,139 @@
+4.20.11 (2026-12-11)
+=======
+- Add missing NULL check (#1926)
+- Properties-dialog: Add missing NULL check
+- Use "redo" notify for redo, not undo (#1921)
+- Relax tree-view sanity check (#1884)
+- Translation Updates:
+  Basque, Greek, Hungarian, Latvian
+
+4.20.10 (2026-09-12)
+=======
+- Use G_POST_ORDER when refiltering the tree model (#1460)
+- Fix SIGSEGV in Tree View when renaming directories
+- Translation Updates:
+  Arabic, Czech
+
+4.20.9 (2026-07-17)
+======
+- Prevent use-after-free in list-view (#1861)
+- Fix use-after-free in tree-view-model (#1860)
+- Fix -Wdiscarded-qualifiers compiler warnings (#1859)
+- Remove G_GNUC_CONST qualifiers
+- Check/Update view-type on reload (#1799)
+- Prevent Criticals in some use-cases (#1799)
+- Prevent crash on reload when unmounted (#1799)
+- Fix crash when open unknown gvfs location (#1834)
+- Prevent use-after-free on re-login (#1831)
+- Keep a global ref. to job operation history (#1823)
+- Disconnect from 'action_mgr' on finalize (#1816)
+- Translation Updates:
+  French, Georgian, Greek, Italian, Lao, Slovenian, Swedish
+
+4.20.8 (2026-03-28)
+======
+- Store pending column size changes on close (#1318)
+- Pass current dir to catfish (#1785)
+- Ignore G_IO_ERROR_NOT_SUPPORTED (#1782)
+- Translation Updates:
+  Slovenian, Turkish
+
+4.20.7 (2026-01-23)
+======
+- Prevent crash on unmount (#1778)
+- Show 'queued' message only for queued jobs (#1755)
+- Prevent crash on non-local symlinks (#1757)
+- Fix g_object_unref warning
+- Fix symlink resolve for desktop files (#1757)
+- Translation Updates:
+  Albanian, Arabic, Asturian, Basque, Belarusian, Bulgarian, Catalan,
+  Chinese (China), Chinese (Taiwan), Czech, Danish, Dutch, English
+  (United Kingdom), Estonian, Finnish, French, Galician, Georgian,
+  German, Greek, Hungarian, Indonesian, Interlingue, Japanese, Kazakh,
+  Malay, Norwegian Bokmål, Occitan (post 1500), Polish, Portuguese
+  (Brazil), Romanian, Serbian, Slovenian, Spanish, Swedish, Thai,
+  Turkish, Venetian, Vietnamese
+
+4.20.6 (2025-10-16)
+======
+- Prevent GFileMonitor leak for folders (#1724)
+- Don't use variables for strings in ngettext (#1683)
+- Fix 'MOUNTED' state on file reload when unmounted
+- Translation Updates:
+  Albanian, Arabic, Armenian, Armenian (Armenia), Asturian, Basque,
+  Belarusian, Bengali, Bulgarian, Catalan, Chinese (China), Chinese
+  (Hong Kong), Chinese (Taiwan), Czech, Danish, Dutch, Eastern
+  Armenian, English (Australia), English (United Kingdom), Esperanto,
+  Estonian, Finnish, French, Galician, Georgian, German, Greek,
+  Hungarian, Icelandic, Indonesian, Interlingue, Japanese, Kazakh,
+  Latvian, Malay, Norwegian Bokmål, Norwegian Nynorsk, Occitan (post
+  1500), Persian (Iran), Polish, Portuguese (Brazil), Romanian,
+  Serbian, Slovenian, Spanish, Swedish, Thai, Turkish, Venetian,
+  Vietnamese
+
+4.20.5 (2025-09-14)
+======
+- Update shortcut model asynchronously (#1022)
+- Clear selection before updating selection (#1672)
+- Translation Updates:
+  Chinese (China), English (United Kingdom), Finnish, Greek, Occitan
+  (post 1500), Polish
+
+4.20.4 (2025-07-18)
+======
+- Improve file add/remove checks for ThunarFolder (#1649)
+- Properly update view after hidden file rename
+- Always reload ThunarFiles on change notice (#1650)
+- Directly notify after file reload (#1650)
+- Set initial state of "Restore" button (#1663)
+- Fix quoting when running shell scripts in a terminal (#1661)
+- Avoid use-after-free in rename dialog when file is changed
+- Fix a GFile leak in _thunar_io_jobs_rename
+- Fix use-after-free in thunar_renamer_dialog_response (#1458)
+- Fix use-after-free on exit with search tabs open (#1593)
+- Translation Updates:
+  Arabic, Chinese (China), Danish, Esperanto, Galician, Georgian,
+  Greek, Norwegian Bokmål, Polish, Portuguese (Brazil), Spanish,
+  Turkish, Vietnamese
+
+4.20.3 (2025-05-16)
+======
+- Always warn user before permanent deleting files
+- Fix string leaks when UCAs use a submenu
+- Fix a potential leak in thunar_action_manager_append_custom_actions
+- Fix leaks with ThunarMenuX objects
+- Fix thunarx_menu_get_items leak when multiple UCAs share a submenu
+- Fix refresh on row-changed in list view (#1584)
+- Add missing NULL check before unref call
+- Fix popup position of DnD menu
+- UCA: Correct PWD for submenu folder items (#1615)
+- wayland: Fix popup menu not closing (#1592)
+- Check if file exists before opening its location (#1257)
+- Prevent popups on wrong window (#1591)
+- thunar-tpa: Fix libxfce4panel include
+- Prevent criticals when switching current view (#1344)
+- Fix crash when destroying folder in list view (#1330) (#1568)
+- Fix crash in properties dialog (#1585)
+- Fix invalid filenames when copying to exFAT FS (#1570)
+- Fix typo in preferences dialog
+- Hide shortcuts editor when accel map uninitialized (#1488)
+- Update statusbar when searching (#1560)
+- Always update statusbar on file changes in list view (#1560)
+- Fix item activation on double-click in list view (#1567)
+- Use 'malloc_trim' after search (#1552)
+- Fix missing dialog for folder errors in list view (#1538)
+- Fix leak on search update
+- Fix missing dialog window icon (#1506)
+- Fix leaks on "cancel search"
+- Properly check if a file can be trashed (#1554)
+- Translation Updates:
+  Albanian, Bulgarian, Catalan, Chinese (China), Chinese (Taiwan),
+  Czech, Danish, Dutch, English (United Kingdom), Estonian, Finnish,
+  French, Georgian, German, Greek, Hebrew, Hungarian, Italian,
+  Japanese, Norwegian Bokmål, Occitan (post 1500), Polish, Portuguese,
+  Portuguese (Brazil), Romanian, Serbian, Slovenian, Swedish, Turkish,
+  Venetian, Vietnamese
+
 4.20.2 (2025-02-10)
 ======
 - Fix wrong selection after rename in list view (#1415)

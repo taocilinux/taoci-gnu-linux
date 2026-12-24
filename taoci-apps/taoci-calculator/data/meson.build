@@ -65,5 +65,5 @@ install_data('org.taoci.calculator.gschema.xml',
 # Manpage
 install_man(
   'taoci-calculator.1',
-  'gcalccmd.1'
+  'taoci-calccmd.1'
 )

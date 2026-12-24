@@ -14,6 +14,9 @@ foreach tool : ['update', 'drivers', 'welcome', 'repair']
                  install: true, install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
   install_data('data/org.taoci.' + tool + '.desktop', install_dir: get_option('datadir') / 'applications')
 endforeach
+install_data('data/org.taoci.update.svg', 'data/org.taoci.drivers.svg', 'data/org.taoci.repair.svg',
+             'data/org.taoci.welcome.svg',
+             install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 install_data('data/taoci-logo-on-dark.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 configure_file(input: 'src/taoci_tools/common.py', output: 'common.py', configuration: conf)
 install_data(meson.current_build_dir() / 'common.py', install_dir: pkgdatadir / 'taoci_tools')

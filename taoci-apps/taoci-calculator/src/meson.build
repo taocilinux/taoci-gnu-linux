@@ -89,7 +89,7 @@ gcalccmd_includes = [
   include_directories('../lib'),
 ]
 
-executable('gcalccmd', gcalccmd_sources,
+executable('taoci-calccmd', gcalccmd_sources,
   dependencies: gcalccmd_deps,
   link_with: [libcalculator, lib_mpfrg],
   include_directories: gcalccmd_includes,

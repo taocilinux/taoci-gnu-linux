@@ -528,6 +528,10 @@ GsmApplication::on_startup ()
                                               GTK_STYLE_PROVIDER (css_provider),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
+  /* the tab icons come from the resource bundle: gnome-system-monitor owns their names in /usr/share/icons */
+  gtk_icon_theme_add_resource_path (gtk_icon_theme_get_for_display (gdk_display_get_default ()),
+                                    "/org.taoci.monitor/data/icons/public/hicolor");
+
   Gtk::Window::set_default_icon_name (APP_ID);
 
   using SignalFunction = void (GsmApplication::*)(const Glib::VariantBase&);

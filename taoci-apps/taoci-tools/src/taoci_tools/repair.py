@@ -156,4 +156,4 @@ class RepairWindow(ToolWindow):
 
 
 def main(argv):
-    return run_app("org.taoci.Repair", RepairWindow, argv)
+    return run_app("org.taoci.repair", RepairWindow, argv)
