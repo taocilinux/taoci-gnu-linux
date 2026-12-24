@@ -1,0 +1,89 @@
+# Written by draw.py. GRUB paints the last component first.
+desktop-color: "#1F1E1C"
+title-text: ""
+terminal-font: "Taoci Mono Regular 40"
+terminal-box: "pane_*.png"
+terminal-border: "8"
+terminal-left: "1156"
+terminal-top: "21%"
+terminal-width: "1996"
+terminal-height: "1288"
++ boot_menu {
+  left = 960
+  top = 28%
+  width = 2250
+  height = 53%
+  item_font = "Taoci Menu Regular 52"
+  item_color = "#EDE7DA"
+  selected_item_color = "#06120F"
+  item_height = 112
+  item_spacing = 32
+  item_padding = 0
+  icon_width = 80
+  icon_height = 80
+  item_icon_space = 40
+  item_pixmap_style = "item_*.png"
+  selected_item_pixmap_style = "select_*.png"
+  scrollbar = true
+  scrollbar_slice = "center"
+  scrollbar_width = 16
+  scrollbar_left_pad = 40
+  scrollbar_right_pad = 0
+  scrollbar_top_pad = 80
+  scrollbar_bottom_pad = 80
+  scrollbar_frame = "track_*.png"
+  scrollbar_thumb = "thumb_*.png"
+}
++ progress_bar {
+  id = "__timeout__"
+  left = 960
+  top = 83%-70
+  width = 1600
+  height = 140
+  highlight_style = "run_*.png"
+  text = ""
+  font = "Taoci Small Regular 40"
+}
++ label {
+  id = "__timeout__"
+  left = 2604
+  top = 83%-24
+  width = 240
+  height = 56
+  align = "left"
+  color = "#EDE7DA"
+  font = "Taoci Small Regular 40"
+  text = "%d s"
+}
++ label {
+  left = 1360
+  top = 89%
+  width = 1720
+  height = 56
+  align = "left"
+  color = "#A39B8E"
+  font = "Taoci Small Regular 40"
+  text = "@KEYMAP_SHORT@"
+}
++ image {
+  left = 1104
+  top = 83%-2
+  file = "groove.png"
+}
++ image {
+  left = 1360
+  top = 18%
+  file = "lockup.png"
+}
++ image {
+  left = 167
+  top = 50%-954
+  file = "carved-large.png"
+}
++ image {
+  left = 0
+  top = 0
+  width = 1128
+  height = 100%
+  file = "slab-mid.png"
+}

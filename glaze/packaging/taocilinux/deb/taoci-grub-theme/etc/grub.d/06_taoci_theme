@@ -1,0 +1,53 @@
+#!/bin/sh
+# Taoci GRUB theme (package taoci-grub-theme): copy it next to grub.cfg and switch it on there.
+set -e
+src=/usr/share/grub/themes/taoci
+[ "$GRUB_THEME $GRUB_TERMINAL_OUTPUT" = "/boot/grub/themes/taoci/theme.txt gfxterm" ] || exit 0
+[ -f /usr/share/grub/themes/taoci/taoci.cfg ] || exit 0
+
+# GRUB always reads its own folder, /usr may be on another or an encrypted disk.
+dst=/boot/grub/themes/taoci
+if ! diff -rq "$src" "$dst" >/dev/null 2>&1; then
+	mkdir -p "${dst%/*}"
+	rm -rf "$dst.new"
+	if cp -r "$src" "$dst.new"; then
+		rm -rf "$dst"
+		mv "$dst.new" "$dst"
+	else
+		rm -rf "$dst.new"
+		echo "taoci-grub-theme: could not copy the theme to $dst, GRUB keeps the plain menu" >&2
+		exit 0
+	fi
+fi
+echo "Found theme: $src" >&2
+
+# With Secure Boot on, GRUB cannot measure the screen, so tell it what this one is.
+screen=
+for want in eDP LVDS DSI ''; do
+	for s in /sys/class/drm/card*-"$want"*/status; do
+		[ -z "$screen" ] && [ "$(cat "$s" 2>/dev/null)" = connected ] || continue
+		read -r screen < "${s%status}modes" || screen=
+	done
+done
+w=${screen%%x*} h=${screen#*x}
+case "$w$h" in *[!0-9]*|'') w='' h='' ;; esac
+if [ -n "$w" ]; then
+	# the built-in font is 16 px, too small on a sharp screen
+	[ "$h" -le 1300 ] || { w=1920 h=1080; }
+	while read -r minw minh size slab; do
+		[ "$w" -ge "$minw" ] && [ "$h" -ge "$minh" ] || continue
+		echo "set taoci_mode=${w}x$h,auto; set taoci_size=$size; set taoci_slab=$slab"
+		break
+	done < "$src/layouts"
+fi
+
+cat <<'EOF'
+set taoci_dir=$prefix/themes/taoci
+if [ -f $taoci_dir/taoci.cfg ]; then
+  source $taoci_dir/taoci.cfg
+fi
+# Entries that come without a class (submenus) get one with their id, for the icon.
+if [ x$feature_menuentry_id = xy ]; then
+  menuentry_id_option="--class submenu --id"
+fi
+EOF

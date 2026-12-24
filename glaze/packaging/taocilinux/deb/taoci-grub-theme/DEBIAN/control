@@ -1,0 +1,14 @@
+Package: taoci-grub-theme
+Version: 26.12-1
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: grub-common, diffutils
+Description: Taoci GNU/Linux boot menu
+ The GRUB menu in Taoci's own design: a slab of celadon with the two
+ characters of the name carved into it. It picks a layout for the size of the
+ screen, from 1024x768 to 4K and ultrawide, has icons for other systems, and
+ switches itself on when installed. Kernels are listed in the menu itself,
+ without a submenu. A theme set in /etc/default/grub is left alone. Without
+ graphics GRUB shows its plain text menu.

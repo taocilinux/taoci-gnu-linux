@@ -1,0 +1,10 @@
+#!/bin/sh
+# Taoci GRUB theme (package taoci-grub-theme): the icon for the next script, 30_uefi-firmware.
+set -e
+[ "$GRUB_THEME $GRUB_TERMINAL_OUTPUT" = "/boot/grub/themes/taoci/theme.txt gfxterm" ] || exit 0
+[ -f /usr/share/grub/themes/taoci/taoci.cfg ] || exit 0
+cat <<'EOF'
+if [ x$feature_menuentry_id = xy ]; then
+  menuentry_id_option="--class uefi --id"
+fi
+EOF

@@ -69,7 +69,7 @@ Clone inside the WSL filesystem (`~/`), not under `/mnt/c`. Each checkout gets i
 - Login is automatic as user `glaze`. `sudo` is available (live-config default password `live`).
 - What to expect: Glaze taskbar with the Start button, Taoci Files, Terminal, Text, Viewer, Calculator, Monitor and Store, Firefox. Nothing is installed to disk unless you run **Install Taoci GNU/Linux** (see Installer).
 - Reporting problems: say the PC model, CPU/GPU, BIOS or UEFI, which boot entry, and what happened. From the live desktop open Taoci Terminal and collect:
-  `sudo dmesg > ~/dmesg.txt; lspci -nnk > ~/lspci.txt; cat ~/session.log > ~/glaze-session.txt; sudo journalctl -b > ~/journal.txt`
+  `sudo dmesg > ~/dmesg.txt; lspci -nnk > ~/lspci.txt; cat ~/.local/state/glaze/session.log > ~/glaze-session.txt; sudo journalctl -b > ~/journal.txt`
   then copy them to a second USB stick, or take phone photos of the screen if the desktop never starts. For a black screen, switch to a text console with Ctrl+Alt+F2 and run the same commands.
 
 ## Installer
