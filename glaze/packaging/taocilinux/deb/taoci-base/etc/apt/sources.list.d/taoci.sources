@@ -1,8 +1,8 @@
-# Taoci GNU/Linux 26.12: a frozen snapshot of Debian testing (forky) plus Taoci's packages, with
-# Debian security fixes in 26.12-security and Taoci updates in 26.12-updates. This is the system's only
-# package source. Move to a newer release with: taoci release-upgrade
+# Taoci GNU/Linux: the newest release (a frozen snapshot of Debian testing plus Taoci's packages), its Debian
+# security fixes and its Taoci updates. This is the system's only package source. A new release arrives here
+# too, with the usual: apt update && apt upgrade
 Types: deb
 URIs: https://repo.taocilinux.org/taoci
-Suites: 26.12 26.12-updates 26.12-security
+Suites: current current-updates current-security
 Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/taoci-archive-keyring.gpg

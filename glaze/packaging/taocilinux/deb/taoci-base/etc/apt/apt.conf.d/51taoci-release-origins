@@ -1,8 +1,13 @@
-// Taoci releases come only from repo.taocilinux.org (origin Taoci). The release suite is frozen; what moves
-// is <release>-security (security fixes from Debian) and <release>-updates (Taoci's own packages).
-// The stock pattern (Debian) matches nothing here. No automatic reboot.
+// Taoci releases come only from repo.taocilinux.org (origin Taoci), suites current, current-updates and
+// current-security. Their Codename is the release number, so a new release changes it, and apt refuses such a
+// change by default. apt has no per-source setting for this; only the Codename is allowed to change.
+Acquire::AllowReleaseInfoChange::Codename "true";
+
+// Unattended upgrades take security fixes and Taoci updates of the installed release only (distro_release is
+// VERSION_ID in os-release). When current moves to a new release these match nothing, so the move waits for
+// an "apt upgrade" by the user. The stock pattern (Debian) matches nothing here. No automatic reboot.
 Unattended-Upgrade::Origins-Pattern {
-  "origin=Taoci,archive=*-security";
-  "origin=Taoci,archive=*-updates";
+  "origin=Taoci,codename=${distro_release}-security";
+  "origin=Taoci,codename=${distro_release}-updates";
 };
 Unattended-Upgrade::Automatic-Reboot "false";
