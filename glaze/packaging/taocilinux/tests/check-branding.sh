@@ -12,7 +12,7 @@ while [ $# -gt 0 ]; do case "$1" in --rootfs) ROOT="$2"; shift 2;; --iso-tree) I
 fail=0; bad() { echo "FAIL: $*" >&2; fail=1; }
 
 # Lines containing Debian that are fine: attribution, ID_LIKE, upstream codename vars, URLs of deb.debian.org etc.
-ALLOW='DEBIAN_FRONTEND|from Debian|Debian components|calamares-settings-debian|based on Debian|ID_LIKE=|DEBIAN_CODENAME|[a-z.]*debian\.org|Debian-security|debian-archive-keyring|debian-security|Debian [0-9]+|\(Debian\)|/debian|debootstrap|dpkg|[Dd]ebian-|--mode debian'
+ALLOW='DEBIAN_FRONTEND|from Debian|Debian components|calamares-settings-debian|based on Debian|ID_LIKE=|DEBIAN_CODENAME|[a-z.]*debian\.org|Debian-security|debian-archive-keyring|debian-security|Debian [0-9]+|\(Debian\)|/debian|debootstrap|dpkg|[Dd]ebian-|--mode debian|On Debian systems|its Debian picture|taoci-grub-theme/source/icons.py'
 scan() {  # dir ; flag Debian mark lines
   grep -rIin --exclude-dir=.git --exclude-dir=tests --exclude='*.md' 'debian' "$1" 2>/dev/null \
     | grep -Eiv "$ALLOW" | grep -Eiv '^\S+:[0-9]+:\s*#' || true
@@ -22,7 +22,8 @@ grep -rIn --exclude-dir=tests -E 'Debian Taoci|Taoci Debian|desktop-base|debian-
   | grep -Ev ':[0-9]+:\s*#' | while read -r l; do echo "FAIL: forbidden mark: $l" >&2; done | grep -q . && fail=1
 grep -rIn --exclude-dir=tests -E 'ID *= *"?debian|ID *== *"?debian|\$ID" *= *"?debian' "$PKG" 2>/dev/null \
   | while read -r l; do echo "FAIL: ID=debian check: $l" >&2; done | grep -q . && fail=1
-find "$PKG" -type f \( -iname '*swirl*' -o -iname 'debian*.png' -o -iname 'debian*.svg' \) | while read -r f; do echo "FAIL: Debian artwork $f" >&2; done | grep -q . && fail=1
+# The boot menu's debian.png is our own jar drawing, for an installed Debian next to Taoci (GRUB finds icons by name).
+find "$PKG" -type f ! -path '*/grub/themes/taoci/*/icons/*' \( -iname '*swirl*' -o -iname 'debian*.png' -o -iname 'debian*.svg' \) | while read -r f; do echo "FAIL: Debian artwork $f" >&2; done | grep -q . && fail=1
 
 osr() {  # file
   f="$1"; [ -r "$f" ] || { bad "missing $f"; return; }
