@@ -22,7 +22,7 @@ override_dh_auto_configure:
 
 execute_after_dh_auto_install:
 	find $(D) -name '*.la' -delete
-	rm -rf $(D)/usr/include $(D)$(PRIVLIB)/pkgconfig $(D)$(PRIVLIB)/libthunarx-3.so $(D)/usr/bin/Thunar
+	rm -rf $(D)/usr/include $(D)$(PRIVLIB)/pkgconfig $(D)$(PRIVLIB)/libthunarx-3.so $(D)/usr/bin/Thunar $(D)/usr/share/man/man1/Thunar.1
 	rm -rf $(D)/usr/share/doc/taoci-files/README.gtkrc
 
 override_dh_makeshlibs:
