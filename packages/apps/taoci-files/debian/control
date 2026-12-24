@@ -51,3 +51,5 @@ Description: Taoci file manager
  rename, custom actions and removable media. A fork of Xfce's Thunar 4.20
  with its own name, configuration directory and theme, installable next to
  Debian's thunar. Thunar plugins such as thunar-archive-plugin work in it.
+ "Show in folder" of other programs opens Taoci Files, also when thunar is
+ installed.
