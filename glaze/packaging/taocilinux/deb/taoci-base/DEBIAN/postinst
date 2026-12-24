@@ -55,9 +55,13 @@ case "$1" in
         if [ -z "$2" ] || dpkg --compare-versions "$2" lt 26.11-14; then
             systemctl enable taoci-kernel-default.service >/dev/null 2>&1 || true
         fi
+        /usr/lib/taoci/efi-fallback || true
         if [ -z "$2" ]; then
             systemctl enable taoci-flatpak-update.timer fstrim.timer >/dev/null 2>&1 || true
             systemctl disable NetworkManager-wait-online.service >/dev/null 2>&1 || true
         fi
+        ;;
+    triggered)   # shim or GRUB changed
+        /usr/lib/taoci/efi-fallback || true
         ;;
 esac
