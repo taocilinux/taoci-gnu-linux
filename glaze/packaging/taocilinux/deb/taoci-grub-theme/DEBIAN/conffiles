@@ -1,0 +1,4 @@
+/etc/default/grub.d/60-taoci-theme.cfg
+/etc/grub.d/06_taoci_theme
+/etc/grub.d/30_taoci_theme
+/etc/grub.d/31_taoci_theme

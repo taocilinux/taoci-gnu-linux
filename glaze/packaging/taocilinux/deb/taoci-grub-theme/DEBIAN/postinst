@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+# live session and image builds have no grub.cfg yet, the installer writes it
+if [ "$1" = configure ] && [ -e /boot/grub/grub.cfg ] && command -v update-grub >/dev/null; then
+    if update-grub; then
+        # the entries moved out of the submenu, so name the default kernel again
+        [ ! -x /usr/lib/taoci/kernel-default ] || /usr/lib/taoci/kernel-default || true
+    else
+        echo "taoci-grub-theme: update-grub failed, the boot menu is unchanged" >&2
+    fi
+fi
