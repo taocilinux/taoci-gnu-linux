@@ -16,19 +16,6 @@ desktop_files += i18n.merge_file(
   install_dir: join_paths(get_option('datadir'), 'applications')
 )
 
-desktop_files += i18n.merge_file(
-        input: configure_file(
-                  input: 'taoci-monitor-kde.desktop.in.in',
-                 output: 'taoci-monitor-kde.desktop.in',
-          configuration: dataconf,
-        ),
-       output: 'taoci-monitor-kde.desktop',
-         type: 'desktop',
-       po_dir: '../po',
-      install: true,
-  install_dir: join_paths(get_option('datadir'), 'applications')
-)
-
 metainfo_file = i18n.merge_file(
   input : configure_file(
   configuration: dataconf,

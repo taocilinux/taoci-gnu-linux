@@ -164,4 +164,4 @@ class UpdateWindow(ToolWindow):
 
 
 def main(argv):
-    return run_app("org.taoci.Update", UpdateWindow, argv)
+    return run_app("org.taoci.update", UpdateWindow, argv)

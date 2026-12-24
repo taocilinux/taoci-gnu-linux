@@ -14,7 +14,13 @@ G = {
 'Monitor': f'<rect x="20" y="28" width="88" height="62" rx="6" fill="#FFF" stroke="{INK}" stroke-width="5"/><path d="M28 64h18l8-20 14 34 8-14h16" {st(5, TERRA)}/><path d="M50 104h28M64 90v14" {st()}/>',
 'Store': f'<path d="M30 48h68l-6 56H36z" fill="{SAND}" stroke="{INK}" stroke-width="5" stroke-linejoin="round"/><path d="M48 48a16 16 0 0 1 32 0" {st()}/><path d="M52 70l12 12 12-12" {st(5, TERRA)}/>',
 }
-for n, g in G.items():
+# Taoci Tools, their desktop ids are lower case
+T = {
+'update': f'<path d="M98 64a34 34 0 1 1-10-24" {st()}/><path d="M92 24v18H74" {st()}/><path d="M64 48v30M52 67l12 12 12-12" {st(5, TERRA)}/>',
+'drivers': f'<rect x="38" y="38" width="52" height="52" rx="6" fill="{SAND}" stroke="{INK}" stroke-width="5"/><path d="M50 38V24M64 38V24M78 38V24M50 104V90M64 104V90M78 104V90M38 50H24M38 64H24M38 78H24M104 50H90M104 64H90M104 78H90" {st()}/><rect x="54" y="54" width="20" height="20" rx="3" fill="{TERRA}" stroke="{INK}" stroke-width="3"/>',
+'repair': f'<path d="M30 64a34 34 0 1 0 10-24" {st()}/><path d="M36 24v18h18" {st()}/><path d="M64 46v20l14 8" {st(5, TERRA)}/>',
+}
+for n, g in {**G, **T}.items():
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><title>Taoci {n}</title>{tile}{g}</svg>\n'
     open(os.path.join(out, f'org.taoci.{n}.svg'), 'w').write(svg)
 print('ok')

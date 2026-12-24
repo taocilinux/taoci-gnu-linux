@@ -156,4 +156,4 @@ def main(argv):
         # Shown once by itself; "Show this window at startup" in the window brings it back next login.
         os.makedirs(os.path.dirname(STAMP), exist_ok=True)
         open(STAMP, "w").close()
-    return run_app("org.taoci.Welcome", WelcomeWindow, [a for a in argv if a != "--first-run"])
+    return run_app("org.taoci.welcome", WelcomeWindow, [a for a in argv if a != "--first-run"])

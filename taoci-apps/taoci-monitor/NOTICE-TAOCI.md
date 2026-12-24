@@ -4,5 +4,5 @@ Derivative (fork) of **GNOME System Monitor** (https://gitlab.gnome.org/GNOME/gn
 (commit `68dab9ea315aae5a6318153e05797657092d9d9e`), Debian 13 version. Licence: GPL-2.0-or-later (`COPYING`).
 Renamed by `../tools/rebrand-gnome.py` (+ schema pre-pass to `org.taoci.monitor`) and `../tools/patch-monitor.py`:
 binary `taoci-monitor`, app id `org.taoci.Monitor`, Taoci theme loader (`src/taoci-theme-adw.c`, follows the system scheme; upstream forced prefer-light), About text.
-The `processes` and `resources` tab icons are only in the resource bundle, Debian's gnome-system-monitor installs files with those names.
+The `processes` and `resources` tab icons are only in the resource bundle, Debian's gnome-system-monitor installs files with those names. The second desktop file for KDE is gone, it showed up twice in Start.
 Build: `../../packages/apps/taoci-monitor`.
