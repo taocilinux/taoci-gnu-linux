@@ -5,7 +5,7 @@
 #
 # On the HOST (any Linux, WSL2, Git Bash with Docker Desktop): builds the Docker image `taoci-builder` from
 # build/x86/Dockerfile, then runs this same script inside it with `docker run --privileged`.
-# Inside the container (--in-container, done for you): stage 1 compiles the Taoci apps, stage 2 runs live-build.
+# Inside the container (--in-container, done for you): runs live-build. Glaze and the Taoci apps are installed from the Taoci archive.
 #
 # Output: ./out/taoci-gnulinux-amd64[-slim].iso and ./out/<iso>.sha256   (./out is relative to the repo root).
 # Environment: TAOCI_KERNEL_DEBS (dir with kernel/build-kernel.sh output, baked in instead of the Taoci archive's kernel),
@@ -33,14 +33,14 @@ if [ "$INSIDE" = 0 ]; then
   OUT="${TAOCI_OUT:-$ROOT/out}"
   command -v "$DOCKER" >/dev/null || { echo "docker not found (install Docker Desktop with the WSL2 backend, or docker.io on Linux)" >&2; exit 1; }
   mkdir -p "$OUT"
-  log "building the builder image (linux/amd64); first run downloads about 1.5 GB and takes 10-20 minutes"
+  log "building the builder image (linux/amd64); first run takes a few minutes"
   bargs=(); [ "$NOCACHE" = 1 ] && bargs+=(--no-cache)
   "$DOCKER" build --platform linux/amd64 ${bargs[@]+"${bargs[@]}"} -t taoci-builder "$ROOT/build/x86"
-  log "running the build (privileged: live-build needs to mount filesystems). Expect 40-120 minutes."
+  log "running the build (privileged: live-build needs to mount filesystems). Expect 20-60 minutes."
   # Source is mounted read-only and copied inside, so Windows/NTFS bind-mount quirks never touch the build.
-  # Named volumes keep the work tree and the crate registry between runs. The work volume is per checkout: two
+  # A named volume keeps the work tree between runs. The work volume is per checkout: two
   # checkouts sharing one wiped each other's tree and ISO mid-build (TAOCI_WORK_VOLUME picks a name; list them with
-  # docker volume ls -f name=taoci-work, remove one to reset). The crate caches are shared, cargo locks those itself.
+  # docker volume ls -f name=taoci-work, remove one to reset).
   VOL="${TAOCI_WORK_VOLUME:-taoci-work-$(printf %s "$ROOT" | cksum | cut -d' ' -f1)}"
   if [ -n "$("$DOCKER" ps -q -f "name=^$VOL$")" ]; then
     echo "a build of this checkout is already running (container $VOL); wait for it or: $DOCKER rm -f $VOL" >&2; exit 1
@@ -50,7 +50,6 @@ if [ "$INSIDE" = 0 ]; then
     -v "$ROOT":/src:ro \
     -v "$OUT":/out \
     -v "$VOL":/work \
-    -v taoci-cargo-registry:/opt/cargo/registry -v taoci-cargo-git:/opt/cargo/git \
     ${TAOCI_KERNEL_DEBS:+-v "$TAOCI_KERNEL_DEBS":/kernel-debs:ro -e TAOCI_KERNEL_DEBS=/kernel-debs} \
     -e TAOCI_KERNEL="${TAOCI_KERNEL:-taoci}" \
     -e TAOCI_ISO_VARIANT="$([ "$SLIM" = 1 ] && echo slim)" -e TAOCI_KEEP="$KEEP" -e TAOCI_SQUASHFS_COMP -e TAOCI_SQUASHFS_LEVEL \
@@ -72,16 +71,10 @@ log "copying sources to $WORK"
 mkdir -p "$WORK"
 rsync -a --delete --exclude .git --exclude 'target' --exclude 'out' --exclude '__pycache__' --exclude '*.pyc' \
   "$SRC/" "$WORK/"
-# ---- stage 1: Taoci apps (taoci-apps/build-all.sh logic; build deps are already in the image)
-log "stage 1: Taoci apps (Files, Terminal, Text, Calculator, Monitor, Viewer, Store, Tools)"
-export TAOCI_SKIP_DEPS=1 BUILD=/work/taoci-apps-build JOBS="$(nproc)"
-mkdir -p "$BUILD"
-bash "$WORK/taoci-apps/build-all.sh"
-
-# ---- stage 2: stage the tree into the live-build config and build the ISO
-log "stage 2: live-build (amd64)"
+# ---- stage the tree into the live-build config and build the ISO
+log "live-build (amd64)"
 IMG="$WORK/glaze/packaging/taocilinux/image"
-TAOCI_LOCAL=/usr/local bash "$IMG/stage.sh"
+bash "$IMG/stage.sh"
 export TAOCI_ARCH=amd64 TAOCI_ISO_WORK=/work/iso TAOCI_ISO_OUT="$OUT" TAOCI_NO_LOCK=1 TAOCI_MIN_FREE_GB=14
 bargs=(); [ "$SLIM" = 1 ] && bargs+=(--slim); [ "$KEEP" = 1 ] && bargs+=(--keep)
 bash "$IMG/build.sh" ${bargs[@]+"${bargs[@]}"}

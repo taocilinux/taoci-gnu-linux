@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Stage the NON-apt parts of Taoci GNU/Linux (built Glaze session, Taoci apps, Plymouth theme) into
-# config/includes.chroot, so `lb build` bakes in exactly what runs on the dev VM.
-# Run ON THE VM, after `scripts/vm/sync-build.sh --install` (Glaze in ~/.local) and `taoci-apps/build-all.sh` (apps in /usr/local).
-# Everything staged here is gitignored (binary build output). Safe to re-run.
+# Stage what `lb build` does not take from the Taoci archive: the base packages built from this checkout, a local
+# kernel, the archive key and the boot themes. Glaze and the Taoci apps come from the archive (package-lists/).
+# Everything staged here is gitignored (build output). Safe to re-run.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INC="$HERE/config/includes.chroot"
-LOCAL_SRC="${TAOCI_LOCAL:-/usr/local}"          # Taoci apps (build-all.sh installs here)
-mkdir -p "$INC/usr/local" "$INC/usr/share/plymouth/themes"
+mkdir -p "$INC/usr/share/plymouth/themes"
+rm -rf "${INC:?}/usr/local"   # apps staged there by older checkouts
 
 # A checkout made with umask 002 has group-writable files, and the image and the packages below keep the modes.
 # NetworkManager, sudo and others refuse such files.
@@ -48,9 +47,6 @@ grep -q "BEGIN PGP PUBLIC KEY BLOCK" "$HERE/config/archives/taoci.key.chroot" ||
 sed -n 's/^VERSION_ID=//p' "$HERE/../deb/taoci-base/usr/lib/os-release" > "$HERE/config/taoci-release"
 echo "== Taoci release $(cat "$HERE/config/taoci-release")"
 
-echo "== Taoci apps: all of $LOCAL_SRC (build-all.sh installs only Taoci apps there; ~26 MB)"
-rsync -a --exclude 'bin/fede-*' --exclude 'include' --exclude '*.la' --exclude 'share/man' "$LOCAL_SRC/" "$INC/usr/local/"
-
 echo "== Boot menu theme for the live image"
 rsync -a --delete "$HERE/../deb/taoci-grub-theme/usr/share/grub/themes/taoci/" "$HERE/config/bootloaders/grub-pc/live-theme/"
 
@@ -58,4 +54,4 @@ echo "== Plymouth theme"
 cp -a "$HERE/../plymouth/taoci" "$INC/usr/share/plymouth/themes/"
 
 chmod -R go-w "$INC"
-echo "== staged size"; du -sh "$INC/usr/local" "$INC/usr/share/plymouth" "$INC/etc/skel"
+echo "== staged size"; du -sh "$INC/usr/share/plymouth" "$INC/etc/skel"
