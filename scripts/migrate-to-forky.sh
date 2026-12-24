@@ -57,5 +57,6 @@ done
 echo "backups: $bak"
 apt-get update
 apt-get install taoci-base
+apt-get update   # taoci-base has just moved APT to the Taoci release (repo.taocilinux.org/taoci, suites current*)
 apt-get full-upgrade
 echo "Done. Restart to finish moving to Debian testing (forky)."

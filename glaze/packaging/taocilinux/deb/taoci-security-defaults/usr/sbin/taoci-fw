@@ -1,13 +1,16 @@
 #!/bin/sh
-# taoci-fw home|public|status : switch firewall profile. Called by NM dispatcher (90-taoci-zone) and Settings.
+# taoci-fw home|public|status|load : switch firewall profile. Called by NM dispatcher (90-taoci-zone) and Settings.
 set -eu
 D=/etc/nftables.d; STATE=/var/lib/taoci/fw-profile
+# Replace Taoci's own table in one step. "systemctl reload nftables" would flush the tables of Docker, libvirt and others.
+load() { printf 'table inet taoci\ndelete table inet taoci\ninclude "%s/10-taoci.nft"\n' "$D" | nft -f -; }
 case "${1:-status}" in
   home|public)
     mkdir -p /var/lib/taoci
     ln -sf "profile-$1.nft" "$D/profile-active.nft"
     echo "$1" > "$STATE"
-    nft -c -f /etc/nftables.conf && systemctl reload nftables ;;
+    ! nft list table inet taoci >/dev/null 2>&1 || load ;;   # no table: this firewall is off
+  load) load ;;
   status) cat "$STATE" 2>/dev/null || echo public ;;
-  *) echo "usage: taoci-fw home|public|status" >&2; exit 2 ;;
+  *) echo "usage: taoci-fw home|public|status|load" >&2; exit 2 ;;
 esac

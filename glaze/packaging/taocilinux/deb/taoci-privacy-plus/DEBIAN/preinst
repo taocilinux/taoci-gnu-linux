@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+# From 26.12-3 the files in /etc are conffiles. dpkg stops to ask about a new conffile that differs from the file on disk,
+# so move edited files aside. postinst puts back what the admin had changed.
+old=/var/lib/taoci/old-etc/taoci-privacy-plus
+sums=/var/lib/dpkg/info/taoci-privacy-plus.md5sums
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 26.12-3 && [ -f "$sums" ]; then
+    [ ! -d "$old/etc" ] || cp -a "$old/etc" /   # an earlier attempt was interrupted
+    rm -rf "$old"; mkdir -p "$old"
+    while read -r sum f; do
+        case "$f" in etc/*) ;; *) continue ;; esac
+        [ -f "/$f" ] || { echo "$f" >> "$old/deleted"; continue; }
+        now=$(md5sum < "/$f"); now=${now%% *}
+        case "$now $f" in
+            "$sum "*) continue ;;
+            *) echo "$f" >> "$old/edited" ;;
+        esac
+        mkdir -p "$old/${f%/*}"; mv "/$f" "$old/$f"
+    done < "$sums"
+fi

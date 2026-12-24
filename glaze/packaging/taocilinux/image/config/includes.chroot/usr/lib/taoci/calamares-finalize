@@ -10,6 +10,7 @@ log() { echo "taoci-finalize: $*"; }
 rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 rm -f /etc/sudoers.d/live /etc/live/config.conf 2>/dev/null || true
+rm -f /usr/lib/live/config/2000-taoci-apt
 rm -f /usr/share/applications/taoci-install.desktop /usr/bin/taoci-install
 rm -f /usr/lib/systemd/user/taoci-live-hint.service /usr/lib/taoci/taoci-live-hint
 rm -f /etc/systemd/user/default.target.wants/taoci-live-hint.service

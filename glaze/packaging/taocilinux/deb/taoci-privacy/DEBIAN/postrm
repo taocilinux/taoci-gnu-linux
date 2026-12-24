@@ -1,5 +1,10 @@
 #!/bin/sh
 set -e
+old=/var/lib/taoci/old-etc/taoci-privacy
+if [ "$1" = abort-upgrade ]; then
+    [ ! -d "$old/etc" ] || cp -a "$old/etc" /
+    rm -rf "$old"
+fi
 if [ "$1" = remove ] || [ "$1" = purge ]; then
   rm -f /etc/NetworkManager/conf.d/50-taoci-privacy.conf /etc/nftables.d/30-taoci-killswitch.nft
   # NetworkManager writes resolv.conf again when it restarts below.
