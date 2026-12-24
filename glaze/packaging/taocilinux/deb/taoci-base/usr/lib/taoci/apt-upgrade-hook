@@ -1,0 +1,20 @@
+#!/bin/sh
+# APT hook (apt.conf.d/60taoci-upgrade-hook) for "apt upgrade" and "apt full-upgrade": when one has succeeded, also
+# with nothing to upgrade, start the Flatpak update without waiting for it. APT runs this once per step and speaks
+# JSON-RPC on the socket $APT_HOOK_SOCKET (json-hooks-protocol.md in /usr/share/doc/apt); only the last message counts.
+# Firmware is never installed from here, only mentioned: fwupd keeps /run/motd.d/85-fwupd, empty when there is none.
+
+# only for someone at a terminal, not for scripts, unattended runs, chroots and image builds
+[ -t 1 ] && [ "${DEBIAN_FRONTEND:-}" != noninteractive ] && [ -d /run/systemd/system ] || exit 0
+[ -n "${APT_HOOK_SOCKET:-}" ] || exit 0
+hello=$(head -n 2 <&"$APT_HOOK_SOCKET")
+case "$hello" in *'"APT::Get::Simulate"'*|*'"APT::Get::Download-Only"'*) exit 0 ;; esac
+printf '{"jsonrpc":"2.0","id":0,"result":{"version":"0.2"}}\n\n' >&"$APT_HOOK_SOCKET"
+case "$(head -n 1 <&"$APT_HOOK_SOCKET" | cut -c1-200)" in *apt.hooks.install.post*) ;; *) exit 0 ;; esac
+
+# Whoever turned the daily timer off does not want automatic Flatpak updates here either.
+if [ -x /usr/bin/flatpak ] && systemctl is-enabled -q taoci-flatpak-update.timer 2>/dev/null; then
+  systemctl start --no-block taoci-flatpak-update.service 2>/dev/null && echo "Flatpak apps are updating in the background."
+fi
+[ ! -s /run/motd.d/85-fwupd ] || echo "Firmware updates are available. See them with: taoci firmware"
+exit 0

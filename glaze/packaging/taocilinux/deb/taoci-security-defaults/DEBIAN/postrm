@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+old=/var/lib/taoci/old-etc/taoci-security-defaults
+if [ "$1" = abort-upgrade ]; then
+    [ ! -d "$old/etc" ] || cp -a "$old/etc" /
+    rm -rf "$old"
+fi
+conf=/etc/nftables.conf
+case "$1" in
+  remove)
+    # The rules stay as conffiles, and ufw or firewalld may be about to take over: stop loading them and drop the live
+    # table. postinst takes the comment mark off again.
+    sed -i 's|^include "/etc/nftables.d/10-taoci.nft"|# taoci-security-defaults removed: &|' "$conf" 2>/dev/null || true
+    if [ -d /run/systemd/system ]; then nft delete table inet taoci >/dev/null 2>&1 || true; fi
+    ;;
+  purge)
+    sed -i '\|/etc/nftables.d/10-taoci.nft|d' "$conf" 2>/dev/null || true
+    rm -f /etc/nftables.d/profile-active.nft /var/lib/taoci/fw-profile
+    rmdir /etc/nftables.d 2>/dev/null || true
+    ;;
+esac

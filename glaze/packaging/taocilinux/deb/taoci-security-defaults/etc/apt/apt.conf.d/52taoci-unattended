@@ -1,10 +1,6 @@
-// Level 1 only: the release's -security (security fixes from Debian) and -updates (Taoci packages) suites.
-// The release suite itself is frozen. No auto-reboot.
+// Unattended upgrades: only what taoci-base allows in 51taoci-release-origins (the installed release's security fixes
+// and Taoci updates). No automatic reboot.
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Origins-Pattern {
-  "origin=Taoci,archive=*-security";
-  "origin=Taoci,archive=*-updates";
-};
 Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Remove-Unused-Dependencies "false";

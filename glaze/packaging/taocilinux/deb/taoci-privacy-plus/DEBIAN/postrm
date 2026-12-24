@@ -1,5 +1,10 @@
 #!/bin/sh
 set -e
+old=/var/lib/taoci/old-etc/taoci-privacy-plus
+if [ "$1" = abort-upgrade ]; then
+    [ ! -d "$old/etc" ] || cp -a "$old/etc" /
+    rm -rf "$old"
+fi
 if [ "$1" = remove ] && command -v taoci-privacy >/dev/null; then
   systemctl disable --now taoci-privacy-refresh.timer taoci-usb-lock.service >/dev/null 2>&1 || true
   taoci-privacy apply >/dev/null 2>&1 || true

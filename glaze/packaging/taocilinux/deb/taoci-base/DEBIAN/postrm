@@ -1,6 +1,24 @@
 #!/bin/sh
 set -e
 
+old=/var/lib/taoci/old-etc/taoci-base
+case "$1" in
+    abort-upgrade)
+        [ ! -d "$old/etc" ] || cp -a "$old/etc" /
+        rm -rf "$old"
+        ;;
+    remove)
+        # The archive key goes with the package and taoci.sources stays (conffile): without this, every "apt update"
+        # would fail. postinst takes it out again.
+        src=/etc/apt/sources.list.d/taoci.sources
+        if [ -f "$src" ] && ! grep -q '^# taoci-base removed' "$src"; then
+            sed -i '/^Types:/i # taoci-base removed, and its archive key with it\nEnabled: no' "$src"
+        fi
+        ;;
+    purge)
+        rm -rf "$old"
+        ;;
+esac
 case "$1" in
     remove|abort-install|disappear)
         dpkg-divert --package taoci-base --rename --divert /usr/lib/os-release.debian --remove /usr/lib/os-release
@@ -15,6 +33,7 @@ case "$1" in
 esac
 case "$1" in
     remove|purge)
-        rm -f /etc/systemd/system/timers.target.wants/taoci-flatpak-update.timer
+        rm -f /etc/systemd/system/timers.target.wants/taoci-flatpak-update.timer \
+            /etc/systemd/system/multi-user.target.wants/taoci-kernel-default.service
         ;;
 esac
