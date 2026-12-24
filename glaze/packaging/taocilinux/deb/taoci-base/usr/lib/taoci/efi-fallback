@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep a working fallback loader in EFI/BOOT on the EFI partition. A computer whose firmware lost its boot entries
+# (reset, dead battery, BIOS update, disk moved to another PC) starts only that file. shim there finds fb<arch>.efi
+# next to it, which reads EFI/taoci/BOOT<ARCH>.CSV, writes the boot entry again and starts Taoci.
+# Runs after install, on taoci-base upgrades and when shim or GRUB changes. A fallback from another system is left alone.
+#   efi-fallback [EFI partition]
+set -eu
+esp=${1:-/boot/efi}; shim=${TAOCI_SHIM_DIR:-/usr/lib/shim}; state=${TAOCI_STATE_DIR:-/var/lib/taoci}
+case "$(uname -m)" in x86_64) a=x64 ;; aarch64) a=aa64 ;; *) exit 0 ;; esac
+own="$esp/EFI/taoci"; boot="$esp/EFI/BOOT"
+A=$(echo "$a" | tr '[:lower:]' '[:upper:]')
+[ -f "$own/shim$a.efi" ] && [ -f "$own/BOOT$A.CSV" ] || exit 0      # BIOS, or GRUB without shim
+for f in shim fb mm; do [ -f "$shim/$f$a.efi.signed" ] || exit 0; done
+
+# The EFI partition is FAT, so these names match in any spelling.
+cur="$boot/BOOT$A.EFI"
+if [ -f "$cur" ]; then
+    sum=$(sha256sum "$cur"); sum=${sum%% *}
+    if ! cmp -s "$cur" "$own/grub$a.efi" && ! cmp -s "$cur" "$own/shim$a.efi" && ! cmp -s "$cur" "$shim/shim$a.efi.signed" &&
+        [ "$sum" != "$(cat "$state/efi-fallback" 2>/dev/null)" ]; then
+        echo "efi-fallback: $cur belongs to another system, left alone"
+        exit 0
+    fi
+fi
+
+put() { # source target; the old file stays until the new one is complete
+    cmp -s "$1" "$2" && return 0
+    if ! cp "$1" "$2.new" || ! sync "$2.new" || ! mv -f "$2.new" "$2"; then
+        rm -f "$2.new"; echo "efi-fallback: could not write $2 (EFI partition full?)" >&2; return 1
+    fi
+}
+mkdir -p "$boot" "$state"
+# grub-install copies shim's own list there, which would name the new boot entry "debian".
+csv=$(mktemp); trap 'rm -f "$csv"' EXIT
+printf 'shim%s.efi,Taoci GNU/Linux,,Starts Taoci GNU/Linux\n' "$a" | iconv -t UTF-16LE > "$csv"
+put "$csv" "$own/BOOT$A.CSV" || exit 1
+# The loader goes last: a half-finished run must not leave a shim without the file it hands over to.
+put "$shim/fb$a.efi.signed" "$boot/fb$a.efi" && put "$shim/mm$a.efi.signed" "$boot/mm$a.efi" &&
+    put "$shim/shim$a.efi.signed" "$cur" || exit 1
+sha256sum "$shim/shim$a.efi.signed" | cut -d' ' -f1 > "$state/efi-fallback"
