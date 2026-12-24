@@ -1,6 +1,6 @@
 #!/bin/bash
 # Cron job on the build host: rebuild the Taoci kernel when Debian testing's
-# linux source or Taoci's config/patches change, test DKMS, stage it for CI.
+# linux source or Taoci's config/patches change, test DKMS, boot it, stage it for CI.
 #   crontab:  0 1 * * * $HOME/taoci-kernel/src/kernel/nightly-kernel.sh >> $HOME/taoci-kernel/nightly.log 2>&1
 # State lives in $TAOCI_KSTATE (default ~/taoci-kernel): src/ (a clone of
 # taoci-gnu-linux at $TAOCI_BRANCH, default beta) and state ("<source> <hash> <rev>").
@@ -20,7 +20,9 @@ if [ "$srcver" = "$o_src" ] && [ "$hash" = "$o_hash" ]; then echo "$(date -Is) l
 rev=1; [ "$srcver" = "$o_src" ] && rev=$((o_rev + 1))
 echo "$(date -Is) building linux $srcver config $hash rev $rev"
 out="$S/out"; rm -rf "$out"; mkdir -p "$out"
-TAOCI_KOUT="$out" "$K/build-kernel.sh" --source-version "$srcver" --rev "$rev"
-"$K/publish-incoming.sh" "$(ls -1d "$out"/*_* | head -1)"
+TAOCI_KOUT="$out" nice -n 10 "$K/build-kernel.sh" --source-version "$srcver" --rev "$rev"
+built="$(ls -1d "$out"/*_* | head -1)"
+"$K/boot-test.sh" "$built"
+"$K/publish-incoming.sh" "$built"
 echo "$srcver $hash $rev" > state
 echo "$(date -Is) done"

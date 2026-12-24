@@ -9,6 +9,6 @@ RUN printf 'Types: deb deb-src\nURIs: http://deb.debian.org/debian\nSuites: fork
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential bc bison flex libssl-dev libelf-dev libdw-dev dwarves rsync cpio kmod dpkg-dev debhelper \
-      python3 gawk openssl zstd xz-utils lz4 fakeroot ca-certificates curl patch \
+      python3 gawk openssl zstd xz-utils lz4 fakeroot ca-certificates curl patch busybox-static \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /work
