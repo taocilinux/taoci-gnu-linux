@@ -19,6 +19,9 @@ D=/deb; rm -rf "$D"
 make -s -C /src install DESTDIR="$D" PREFIX=/usr SYSTEMD=true OPENRC=false INITCPIO=false GRUB_UPDATE_EXCLUDE=true >/dev/null
 CFG="$D/etc/default/grub-btrfs/config"
 [ -f "$CFG" ] && [ -x "$D/etc/grub.d/41_snapshots-btrfs" ] && [ -f "$D/usr/bin/grub-btrfsd" ] || { echo "unexpected grub-btrfs install layout" >&2; find "$D" >&2; exit 1; }
+# the icon for the submenu itself, its entries have the class already (taoci-grub-theme)
+sed -i "s/^submenu '\${submenuname}' /&--class snapshots /" "$D/etc/grub.d/41_snapshots-btrfs"
+grep -q "^submenu '\${submenuname}' --class snapshots " "$D/etc/grub.d/41_snapshots-btrfs"
 # Debian: grub-mkconfig, not grub2-mkconfig; library in /usr/share/grub
 cat >> "$CFG" <<'CFGEOF'
 
@@ -35,7 +38,7 @@ mkdir -p "$D/DEBIAN"
 printf '/etc/default/grub-btrfs/config\n/etc/grub.d/41_snapshots-btrfs\n' > "$D/DEBIAN/conffiles"
 cat > "$D/DEBIAN/control" <<CTL
 Package: grub-btrfs
-Version: ${TAG#v}-1taoci2
+Version: ${TAG#v}-1taoci3
 Architecture: all
 Section: admin
 Priority: optional
@@ -47,10 +50,26 @@ Description: GRUB menu entries for booting Btrfs snapshots
  snapshot. grub-btrfsd watches /.snapshots and regenerates the submenu
  when snapshots are created or removed.
 CTL
+# 1taoci1 did not list its files in /etc as configuration, so dpkg takes them for the user's own and asks. Remove
+# the unchanged copy first, an edited one stays and dpkg asks about it.
+cat > "$D/DEBIAN/preinst" <<'SH'
+#!/bin/sh
+set -e
+f=/etc/grub.d/41_snapshots-btrfs
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 4.14-1taoci2 && [ -f "$f" ] &&
+   [ "$(md5sum < "$f")" = "3d10b60d2b473754005d4ca6cab1eccd  -" ]; then
+  rm -f "$f"
+fi
+SH
 cat > "$D/DEBIAN/postinst" <<'SH'
 #!/bin/sh
 set -e
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+# Another package can have written the menu while this one's script in /etc/grub.d was not in place yet, which
+# leaves the snapshots out of it.
+if [ "$1" = configure ] && [ -n "$2" ] && [ -e /boot/grub/grub.cfg ] && command -v update-grub >/dev/null; then
+  update-grub || echo "grub-btrfs: update-grub failed, the boot menu is unchanged" >&2
+fi
 # grub-btrfsd is not enabled here: taoci-snapshot-setup enables it on the Taoci Btrfs layout only (not in the
 # live image, not on ext4 installs).
 SH
@@ -59,9 +78,9 @@ cat > "$D/DEBIAN/prerm" <<'SH'
 set -e
 if [ "$1" = remove ]; then systemctl disable --now grub-btrfsd.service >/dev/null 2>&1 || true; fi
 SH
-chmod 755 "$D/DEBIAN/postinst" "$D/DEBIAN/prerm"
+chmod 755 "$D/DEBIAN/preinst" "$D/DEBIAN/postinst" "$D/DEBIAN/prerm"
 rm -f /out/*.deb /out/SHA256SUMS
-dpkg-deb --root-owner-group -Zxz --build "$D" "/out/grub-btrfs_${TAG#v}-1taoci2_all.deb" >/dev/null
+dpkg-deb --root-owner-group -Zxz --build "$D" "/out/grub-btrfs_${TAG#v}-1taoci3_all.deb" >/dev/null
 ( cd /out && sha256sum -- *.deb > SHA256SUMS )
 chown -R "$HOST_UID:$HOST_GID" /out
 ls /out
