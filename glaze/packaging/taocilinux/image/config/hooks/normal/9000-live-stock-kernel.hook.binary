@@ -12,11 +12,11 @@ for k in live/vmlinuz-*; do
   v=${k#live/vmlinuz-}
   case "$v" in *-taoci|*-taoci[0-9]*) continue ;; esac
   [ -f "live/initrd.img-$v" ] || continue
-  printf '\tmenuentry "Live, stock kernel %s (Secure Boot without the Taoci key)" {\n\t\tlinux /%s%s\n\t\tinitrd /live/initrd.img-%s\n\t}\n' \
+  printf '\tmenuentry "Live, stock kernel %s (Secure Boot without the Taoci key)" --class taoci {\n\t\tlinux /%s%s\n\t\tinitrd /live/initrd.img-%s\n\t}\n' \
     "$v" "$k" "$args" "$v" >> "$menu"
 done
 if [ -s "$menu" ]; then
-  { echo 'submenu "Other kernels (Secure Boot: use the stock kernel)" {'; cat "$menu"; echo '}'; } > "$menu.full"
+  { echo 'submenu "Other kernels (Secure Boot: use the stock kernel)" --class submenu {'; cat "$menu"; echo '}'; } > "$menu.full"
   sed -i -e "/^#taoci-other-kernels\$/r $menu.full" -e '/^#taoci-other-kernels$/d' "$cfg"
 else
   sed -i '/^#taoci-other-kernels$/d' "$cfg"

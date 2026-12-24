@@ -11,6 +11,10 @@ GLAZE_SRC="${GLAZE_PREFIX:-$HOME/.local}"       # deployed Glaze binaries (sync-
 GLAZE_REPO="${GLAZE_REPO:-$HOME/glaze-comp}"    # synced repo checkout (themes, assets, sway.conf)
 mkdir -p "$INC/usr/local" "$INC/usr/share/plymouth/themes" "$INC/etc/skel/.config/glaze"
 
+# A checkout made with umask 002 has group-writable files, and the image and the packages below keep the modes.
+# NetworkManager, sudo and others refuse such files.
+chmod -R go-w "$HERE/config/includes.chroot" "$HERE/../deb" "$HERE/../plymouth"
+
 echo "== Taoci base defaults"
 mkdir -p "$INC/usr/share/taoci"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-base" "$INC/usr/share/taoci/taoci-base.deb"
@@ -19,6 +23,7 @@ dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tools-helper" "$INC/usr/
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-tuning" "$INC/usr/share/taoci/taoci-tuning.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-security-defaults" "$INC/usr/share/taoci/taoci-security-defaults.deb"
 dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-privacy" "$INC/usr/share/taoci/taoci-privacy.deb"
+dpkg-deb --root-owner-group --build "$HERE/../deb/taoci-grub-theme" "$INC/usr/share/taoci/taoci-grub-theme.deb"
 # Taoci kernel: local builds (kernel/build-kernel.sh output) when TAOCI_KERNEL_DEBS is set, else the Taoci archive
 rm -rf "$HERE/config/packages.chroot"
 if [ -n "${TAOCI_KERNEL_DEBS:-}" ]; then
@@ -61,7 +66,9 @@ for b in glaze glaze-service glaze-session glaze-compositor glaze-x11 glaze-shel
 done
 [ -x "$GLAZE_REPO/target/release/glaze-toplevel-ctl" ] && install -m 0755 "$GLAZE_REPO/target/release/glaze-toplevel-ctl" "$INC/usr/local/bin/" || true
 cp -a "$GLAZE_REPO/themes/." "$INC/usr/local/share/glaze/themes/"
-cp -a "$GLAZE_REPO/assets/." "$INC/usr/local/share/glaze/assets/"
+# without the drafts and generators next to the wallpapers
+rsync -a --exclude 'wallpapers/draft' --exclude 'wallpapers/tools' --exclude 'contact-sheet*' \
+  "$GLAZE_REPO/assets/" "$INC/usr/local/share/glaze/assets/"
 install -m644 "$GLAZE_REPO/LICENSE-MIT" "$INC/usr/local/share/glaze/LICENSE-MIT"
 cat > "$INC/usr/local/share/wayland-sessions/glaze.desktop" <<'EOF'
 [Desktop Entry]
@@ -105,7 +112,11 @@ cp -a "$login/GlazeDE" "$INC/usr/share/themes/"
 install -m 0644 "$GLAZE_REPO/packaging/sway/sway.conf" "$INC/etc/skel/.config/glaze/sway.conf"
 # fastfetch/mime/theme env etc. already live in config/includes.chroot (tracked)
 
+echo "== Boot menu theme for the live image"
+rsync -a --delete "$HERE/../deb/taoci-grub-theme/usr/share/grub/themes/taoci/" "$HERE/config/bootloaders/grub-pc/live-theme/"
+
 echo "== Plymouth theme"
 cp -a "$HERE/../plymouth/taoci" "$INC/usr/share/plymouth/themes/"
 
+chmod -R go-w "$INC"
 echo "== staged size"; du -sh "$INC/usr/local" "$INC/usr/share/plymouth" "$INC/etc/skel"

@@ -1,97 +1,54 @@
-# Building the Taoci GNU/Linux live ISO for real x86_64 hardware
+# Building the x86_64 live ISO
 
-Result: `taoci-gnulinux-amd64.iso` (+ `.sha256`), a hybrid image that boots on **BIOS and UEFI** PCs. It runs the Taoci kernel (`kernel/`); with Secure Boot on, enroll the Taoci key first (`kernel/README.md`, "Secure Boot").
-Debian testing (forky) base, live user `glaze` (autologin on tty1 into the Glaze desktop), nothing is written to the disk, persistence is off.
-Both variants install `taoci-base` as part of the image build. It provides the
-Taoci GNU/Linux 26.11 system identity, the Taoci APT repository and the pins that keep the
-system on Debian testing (`forky`, `forky-security`) with Taoci's packages on top.
-Run `taoci-care check` from the desktop terminal to look for package
-configuration errors, low free space and oversized system logs.
+`build/x86/build-iso.sh` builds `taoci-gnulinux-amd64.iso`, a hybrid image for BIOS and UEFI PCs, about 2.7 GB. The
+build host runs it at night when `beta` changed, boots the result in a virtual machine and publishes it at
+[iso.taocilinux.org](https://iso.taocilinux.org) if it reaches the desktop. You only need this page to build your own.
 
-**Status.** The amd64 ISO is awaiting its first full build and boot test. On 2026-11-23 the builder dependencies, Debian source build dependencies, and full image package list all resolved in an amd64 Debian 13 container. The build log is saved in `out/lb-build.log` once live-build starts.
+It needs an x86_64 machine with Docker, 8 GB RAM, 40 GB of free disk and one to two hours.
 
-Variants: full (default, about 2.5-3 GB: LibreOffice, GIMP, Inkscape, VLC, Thunderbird, Firefox...) or `--slim` (about 1.3 GB, no heavy apps).
-
-The three ways below run the same script (`build/x86/build-iso.sh`). Needs: 8 GB RAM (WSL2/Docker VM), 30 GB free disk, internet.
-A build takes roughly 1 to 2 hours (Rust + GTK apps compile, then about 700 Debian packages and the squashfs).
-
-## (c) GitHub Actions (easiest: no local toolchain)
-1. Open the repo on GitHub, tab **Actions**, workflow **Build live ISO (x86_64)**, **Run workflow** (branch `beta`; tick *slim* for the small image).
-2. Wait for the run to finish (about 1.5-2.5 hours on the free runners).
-3. Open the finished run, section **Artifacts**, download `taoci-gnulinux-amd64-iso` (a zip with the `.iso`, `.sha256` and `lb-build.log`). The repo is private, so you must be logged in with access.
-4. To publish as a release: push a tag, e.g. `git tag v0.1.0-beta && git push origin v0.1.0-beta`. The ISO is attached to a pre-release.
-
-## (a) Windows PowerShell with Docker Desktop
-One-off: install Docker Desktop, enable **Use the WSL 2 based engine** (Settings, General) and give it at least 8 GB RAM and 40 GB disk
-(`%UserProfile%\.wslconfig`: `[wsl2]` / `memory=8GB`). Install Git for Windows.
-```powershell
-git config --global core.autocrlf false
-git clone -b beta https://github.com/taocilinux/taoci-gnu-linux.git
-cd taoci-gnu-linux
-docker build --platform linux/amd64 -t taoci-builder build/x86
-New-Item -ItemType Directory -Force out | Out-Null
-docker run --rm --privileged --platform linux/amd64 `
-  -v "${PWD}:/src:ro" -v "${PWD}\out:/out" `
-  -v taoci-work:/work -v taoci-cargo-registry:/opt/cargo/registry -v taoci-cargo-git:/opt/cargo/git `
-  taoci-builder bash /src/build/x86/build-iso.sh --in-container
-Get-FileHash out\taoci-gnulinux-amd64.iso -Algorithm SHA256   # compare with out\taoci-gnulinux-amd64.iso.sha256
-```
-Slim image: add `-e TAOCI_ISO_VARIANT=slim` before `taoci-builder` (the file is then `taoci-gnulinux-amd64-slim.iso`).
-Reset caches: `docker volume rm taoci-work taoci-cargo-registry taoci-cargo-git`. The `taoci-work` volume keeps compiled Rust between runs. Use a different work volume name per checkout if you build two at once (`build-iso.sh` does that by itself, see (b)).
-`core.autocrlf false` matters: CRLF line endings in the shell scripts break the build (the repo also ships a `.gitattributes` forcing LF).
-
-## (b) WSL2 Ubuntu (or any Linux host with Docker)
 ```bash
-sudo apt install -y docker.io git            # on WSL2 you can instead use Docker Desktop's WSL integration
-sudo usermod -aG docker "$USER" && newgrp docker
-git clone -b beta https://github.com/taocilinux/taoci-gnu-linux.git
-cd taoci-gnu-linux
-build/x86/build-iso.sh            # add --slim for the small image
+git clone https://github.com/taocilinux/taoci-gnu-linux.git && cd taoci-gnu-linux
+build/x86/build-iso.sh            # --slim leaves out LibreOffice, GIMP, Inkscape, VLC and Thunderbird
 sha256sum -c out/taoci-gnulinux-amd64.iso.sha256
 ```
-Clone inside the WSL filesystem (`~/`), not under `/mnt/c`. Each checkout gets its own work volume (`taoci-work-<number>`, or set `TAOCI_WORK_VOLUME`), so two checkouts can build at once; a second build of the same checkout refuses to start. On a Debian testing amd64 machine without Docker you could run
-`build/x86/build-iso.sh --in-container` as root after installing the packages listed in `build/x86/Dockerfile`; that path is untested.
 
-## Writing the ISO to a USB stick on Windows
-1. Verify the checksum first: `Get-FileHash .\taoci-gnulinux-amd64.iso -Algorithm SHA256` must equal the contents of the `.sha256` file.
-2. **Rufus**: select the ISO, partition scheme *MBR* for old BIOS PCs or *GPT* for UEFI PCs, click Start, and choose **Write in DD Image mode** when asked
-   (not ISO mode; the image is a hybrid ISO and needs a raw copy). **balenaEtcher** also works (select ISO, select stick, Flash).
-3. Use a stick of at least 4 GB (8 GB for the full image with "Live to RAM"). Everything on it is erased.
+- The log is `out/lb-build.log`.
+- Each checkout gets its own work volume (`taoci-work-<number>`), so two checkouts can build at once. Compiled Rust
+  stays in that volume between runs.
+- `TAOCI_KERNEL=stock` uses Debian's kernel instead of ours. The other variables are listed at the top of the script.
+- On Windows, use WSL2 and clone inside its file system (`~/`), not under `/mnt/c`.
+- Without a machine for it, run the workflow **Build live ISO (x86_64)** on GitHub and download the artifact.
 
-## Real-hardware checklist
-- **Secure Boot: turn it off** in the firmware setup (the GRUB image is not signed with a Microsoft-trusted key). BIOS/CSM or UEFI both work.
-- Boot menu key (F12, F10, Esc, F9 depending on the vendor), pick the USB stick (the "UEFI:" entry for UEFI mode).
-- Boot menu entries: **Live**, **Live (safe graphics: nomodeset, Sway session)**, **Live to RAM** (copies the system into memory, about 4 GB RAM needed, stick can be removed).
-- To try Glaze on Xorg, append `taoci.session=x11` to the **Live** entry's kernel command line. For subsequent console logins on an installed system, put `x11` in `~/.config/glaze/session-backend`. If you use a display manager, select **Glaze (X11)** there. On Xorg, Super+Enter opens an X11 terminal.
-- If the screen stays black or the desktop does not appear: reboot and pick *safe graphics*. Glaze starts its own DRM compositor first and falls back to Sway by itself; safe graphics goes straight to Sway on the simple framebuffer driver.
-- Graphics: Intel and AMD (Mesa) and NVIDIA through the open **nouveau** driver only. The proprietary NVIDIA driver is **not supported** in this image.
-- Wi-Fi/Bluetooth firmware for Intel, Realtek, Atheros, Broadcom (brcm80211) is included; other chips (e.g. Broadcom wl, some MediaTek) may not work.
-- Login is automatic as user `glaze`. `sudo` is available (live-config default password `live`).
-- What to expect: Glaze taskbar with the Start button, Taoci Files, Terminal, Text, Viewer, Calculator, Monitor and Store, Firefox. Nothing is installed to disk unless you run **Install Taoci GNU/Linux** (see Installer).
-- Reporting problems: say the PC model, CPU/GPU, BIOS or UEFI, which boot entry, and what happened. From the live desktop open Taoci Terminal and collect:
-  `sudo dmesg > ~/dmesg.txt; lspci -nnk > ~/lspci.txt; cat ~/session.log > ~/glaze-session.txt; sudo journalctl -b > ~/journal.txt`
-  then copy them to a second USB stick, or take phone photos of the screen if the desktop never starts. For a black screen, switch to a text console with Ctrl+Alt+F2 and run the same commands.
+## Writing it to a USB stick
 
-## Installer
-The live desktop has **Install Taoci GNU/Linux** (desktop icon and Start menu, System). It runs Calamares as root (`/usr/bin/taoci-install`)
-with Taoci's own settings in `glaze/packaging/taocilinux/image/config/includes.chroot/etc/calamares` (details in that recipe's README, section Installer).
-- Pages: welcome, location, keyboard, partitions (erase disk or manual; ext4 default, btrfs/xfs, optional full-disk encryption), user, summary.
-- It copies the live system (`/run/live/medium/live/filesystem.squashfs`) to the disk, removes live-boot/live-config and the live user `glaze`,
-  creates your user with `sudo`, sets the hostname `taoci`, installs GRUB (UEFI: `grub-efi-amd64`, id `taoci` plus the fallback `BOOTX64.EFI`;
-  BIOS: `grub-pc`). After the restart log in on the console; Glaze starts by itself (or tick "log in automatically").
-- Same packages on both architectures (`config/package-lists/calamares.list.chroot`); GRUB comes from `arch/amd64.list` / `arch/arm64.list`.
-- Keep a backup: "erase disk" wipes the whole selected disk. Secure Boot must stay off on the installed system as well.
-- **Not verified:** no ISO with the installer has been built or booted, so partitioning, the copy, GRUB on BIOS/UEFI, encryption and the first
-  boot of an installed system are untested.
+Any tool that makes a raw copy works. In Rufus, choose **Write in DD Image mode** when it asks. balenaEtcher needs no
+settings, and on Linux it is one command (check the device name twice, everything on it is erased):
 
-## Build verification
+```bash
+sudo dd if=taoci-gnulinux-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+```
 
-The amd64 configuration passed `lb config` in the Debian 13 ARM64 VM, which generated the architecture package list and accepted Syslinux and GRUB EFI. APT dry runs in Debian 13 amd64 resolved all explicit Dockerfile packages, the six Debian source build dependencies, and the full live-image package list. The bundled-app script also passed checks that a failed Store build or schema compile stops the build and that preinstalled builder dependencies bypass APT.
+## Booting it on a real PC
 
-Still pending are the complete Docker and ISO builds, the GitHub Actions run, and BIOS and UEFI boot tests. Installer, firmware and real-GPU validation require a built image.
+Real hardware is the least tested part of Taoci, so a report helps even when everything worked.
 
-## Files
-- `build/x86/Dockerfile`: Debian testing (forky) amd64 builder: Rust (rustup stable, Glaze needs 1.92+), GTK4/layer-shell/wayland/xkbcommon/libinput/udev/seat/gbm dev libs, Taoci apps build-deps (via `apt-get build-dep` of the forked packages), live-build, syslinux, grub-efi-amd64-bin, xorriso.
-- `build/x86/build-iso.sh`: host side (docker build + docker run --privileged) and container side (stage 1 compile, stage 2 live-build).
-- `glaze/packaging/taocilinux/image/`: the live-build recipe, shared with arm64 (`TAOCI_ARCH`, `arch/<arch>.list`, `config/bootloaders/` for the 3 boot entries).
-- `.github/workflows/build-iso.yml`: Actions workflow.
+- Secure Boot can stay on. Pick the entry under **Other kernels** in the boot menu, our own kernel needs its key
+  enrolled first. See [Secure Boot](../kernel/README.md#secure-boot-mok-enrollment).
+- Black screen or no desktop: restart and pick **safe graphics**.
+- **Live to RAM** copies the system into memory (about 4 GB), after that the stick can be removed.
+- The live user is `glaze` and logs in by itself, the `sudo` password is `live`.
+- NVIDIA cards run on the open `nouveau` driver in the live session.
+- Broadcom chips that need `wl` and some MediaTek Wi-Fi chips may not work.
+- Nothing is written to the disk until you run **Install Taoci GNU/Linux**. Erasing a disk wipes all of it, so keep a
+  backup.
+
+For a report, say the PC model, BIOS or UEFI, which boot entry you used and what happened, and attach these files. If
+the desktop never starts, Ctrl+Alt+F2 opens a text console.
+
+```bash
+sudo dmesg > ~/dmesg.txt; lspci -nnk > ~/lspci.txt; sudo journalctl -b > ~/journal.txt
+cp ~/.local/state/glaze/session.log ~/glaze-session.txt
+```
+
+The recipe behind the image, the installer and the disk layout are described in the
+[image README](../glaze/packaging/taocilinux/image/README.md).

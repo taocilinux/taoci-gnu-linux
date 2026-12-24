@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+case "$1" in remove|purge)
+    # first a menu without the theme, then the copy it used
+    if [ -e /boot/grub/grub.cfg ] && command -v update-grub >/dev/null; then
+        update-grub || { echo "taoci-grub-theme: update-grub failed, leaving /boot/grub/themes/taoci" >&2; exit 0; }
+        [ ! -x /usr/lib/taoci/kernel-default ] || /usr/lib/taoci/kernel-default || true
+    fi
+    rm -rf /boot/grub/themes/taoci /boot/grub/themes/taoci.new
+    rmdir /boot/grub/themes 2>/dev/null || true ;;
+esac

@@ -63,7 +63,7 @@ Presentation {
     }
     TaociSlide {
         heading: "Apps"
-        body: "Firefox, Files, Terminal, Text, Viewer, Calculator and Monitor are installed. The Taoci Store has more, from Debian and Flathub."
+        body: "Firefox, Files, Terminal, Text, Viewer, Calculator and Monitor are installed. The Taoci Store has more, including apps from Flathub."
     }
     TaociSlide {
         heading: "After the restart"

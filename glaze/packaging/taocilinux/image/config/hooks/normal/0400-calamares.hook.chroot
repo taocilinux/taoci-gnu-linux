@@ -62,4 +62,5 @@ if grep -E "Failed to load|could not be loaded|Bad config|Missing module|Brandin
   exit 1
 fi
 rm -f "$log"
+rm -rf /root/.cache/calamares
 echo "0400-calamares: Calamares settings, branding and modules OK"
