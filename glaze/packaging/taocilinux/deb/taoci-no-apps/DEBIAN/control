@@ -1,0 +1,12 @@
+Package: taoci-no-apps
+Version: 26.12-1
+Section: metapackages
+Priority: optional
+Architecture: all
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Provides: taoci-default-apps
+Conflicts: taoci-apps
+Description: Taoci without the full set of its apps
+ Empty package for a Taoci system that keeps only some of the Taoci apps, or
+ none. taoci-base needs taoci-apps or this package, so installing it removes
+ nothing but the taoci-apps metapackage. The single apps can go after that.
