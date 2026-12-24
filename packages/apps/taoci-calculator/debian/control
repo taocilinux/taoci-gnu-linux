@@ -26,7 +26,7 @@ Depends:
  ${shlibs:Depends},
  ${misc:Depends},
  taoci-icon-theme,
-Description: Taoci calculator
+Description: calculator for basic, scientific and financial math
  The calculator of Taoci GNU/Linux, with basic, advanced, financial,
  programming and conversion modes, and taoci-calccmd for the terminal. A
  fork of GNOME Calculator 48 with the Taoci theme, installable next to the

@@ -52,7 +52,7 @@ if [ "${1:-}" != --in-container ]; then
     [ -d "$W/tree/packages/apps/$p/debian" ] || { echo "build-debs: no such package: $p" >&2; exit 1; }
     { echo "$p ($(version)) $release; urgency=medium"; echo
       # shellcheck disable=SC2046
-      git log -15 --first-parent --format='  * %s' -- $(sources "$p"); echo
+      git log -15 --first-parent --format='%w(78,2,4)* %s' -- $(sources "$p"); echo
       newest --format=' -- Taoci GNU/Linux <packages@taocilinux.org>  %cD'
     } > "$W/tree/packages/apps/$p/debian/changelog"
   done
