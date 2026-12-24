@@ -14,17 +14,17 @@ Debian testing (forky). See [ADR-0008](../../../docs/adr/ADR-0008-taoci-base-pac
 ```bash
 sudo apt install live-build                 # one-off, ~60 MB
 packaging/taocilinux/image/stage.sh          # base packages, archive key and boot themes into config/ (gitignored)
-packaging/taocilinux/image/build.sh --slim   # or without --slim for the full app set
-# result: ~/taoci-iso-out/taoci-gnulinux-arm64[-slim].iso (+ .sha256); work dir is deleted afterwards
+packaging/taocilinux/image/build.sh --light   # or without --light for the full app set
+# result: ~/taoci-iso-out/taoci-gnulinux-arm64[-light].iso (+ .sha256); work dir is deleted afterwards
 ```
-`build.sh` takes `flock /tmp/heavy-build.lock`, checks free disk first (8 GB slim, 16 GB full), runs `lb build` under `nice`,
+`build.sh` takes `flock /tmp/heavy-build.lock`, checks free disk first (8 GB light, 16 GB full), runs `lb build` under `nice`,
 and removes `~/taoci-iso-work` on exit (success or failure; `--keep` to inspect).
 
-The slim image needs about 8 GB of free disk while it builds, the full one 16 GB.
+The light image needs about 8 GB of free disk while it builds, the full one 16 GB.
 
 ## Layout
 - `auto/config`: live-build options (forky, arm64, grub-efi, iso-hybrid, username `glaze`).
-- `config/package-lists/`: `taoci.list.chroot` (base apps, live bits, `glaze-desktop`, `taoci-apps`), `taoci-extra.list.chroot` (heavy apps, dropped by `--slim`).
+- `config/package-lists/`: `taoci.list.chroot` (base apps, live bits, `glaze-desktop`, `taoci-apps`), `taoci-extra.list.chroot` (heavy apps, dropped by `--light`).
 - `config/hooks/normal/`: 0100 Firefox from Mozilla's repo, 0200 installs `taoci-base` and configures Flathub, 0300 sets the Plymouth theme,
   0400 Calamares checks (modules present, YAML parses, `calamares -d` dry parse) and enables the live install hint.
 - `arch/<arch>.list`: per-architecture packages (kernel, GRUB: `grub-efi-arm64`, or `grub-efi-amd64` + `grub-pc-bin`); `auto/config`

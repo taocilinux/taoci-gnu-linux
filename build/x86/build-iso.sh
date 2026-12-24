@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Build the Taoci GNU/Linux x86_64 live ISO.
 #
-#   build/x86/build-iso.sh [--slim] [--keep-work] [--no-cache]
+#   build/x86/build-iso.sh [--light] [--keep-work] [--no-cache]
 #
 # On the HOST (any Linux, WSL2, Git Bash with Docker Desktop): builds the Docker image `taoci-builder` from
 # build/x86/Dockerfile, then runs this same script inside it with `docker run --privileged`.
 # Inside the container (--in-container, done for you): runs live-build. Glaze and the Taoci apps are installed from the Taoci archive.
 #
-# Output: ./out/taoci-gnulinux-amd64[-slim].iso and ./out/<iso>.sha256   (./out is relative to the repo root).
+# Output: ./out/taoci-gnulinux-amd64[-light].iso and ./out/<iso>.sha256   (./out is relative to the repo root).
 # Environment: TAOCI_KERNEL_DEBS (dir with kernel/build-kernel.sh output, baked in instead of the Taoci archive's kernel),
-#   TAOCI_KERNEL=stock (Debian's kernel instead of the Taoci kernel), TAOCI_OUT (output dir), TAOCI_ISO_VARIANT=slim (same as --slim), TAOCI_DOCKER (docker command, default: docker)
+#   TAOCI_KERNEL=stock (Debian's kernel instead of the Taoci kernel), TAOCI_OUT (output dir), TAOCI_ISO_VARIANT=light (same as --light), TAOCI_DOCKER (docker command, default: docker)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SLIM=0; KEEP=0; NOCACHE=0; INSIDE=0
-[ "${TAOCI_ISO_VARIANT:-}" = slim ] && SLIM=1
+LIGHT=0; KEEP=0; NOCACHE=0; INSIDE=0
+[ "${TAOCI_ISO_VARIANT:-}" = light ] && LIGHT=1
 for a in "$@"; do
   case "$a" in
-    --slim) SLIM=1 ;;
+    --light) LIGHT=1 ;;
     --keep-work) KEEP=1 ;;
     --no-cache) NOCACHE=1 ;;
     --in-container) INSIDE=1 ;;
@@ -52,7 +52,7 @@ if [ "$INSIDE" = 0 ]; then
     -v "$VOL":/work \
     ${TAOCI_KERNEL_DEBS:+-v "$TAOCI_KERNEL_DEBS":/kernel-debs:ro -e TAOCI_KERNEL_DEBS=/kernel-debs} \
     -e TAOCI_KERNEL="${TAOCI_KERNEL:-taoci}" \
-    -e TAOCI_ISO_VARIANT="$([ "$SLIM" = 1 ] && echo slim)" -e TAOCI_KEEP="$KEEP" -e TAOCI_SQUASHFS_COMP -e TAOCI_SQUASHFS_LEVEL \
+    -e TAOCI_ISO_VARIANT="$([ "$LIGHT" = 1 ] && echo light)" -e TAOCI_KEEP="$KEEP" -e TAOCI_SQUASHFS_COMP -e TAOCI_SQUASHFS_LEVEL \
     taoci-builder bash /src/build/x86/build-iso.sh --in-container
   log "done: $OUT"
   ls -l "$OUT" | sed 's/^/    /'
@@ -76,6 +76,6 @@ log "live-build (amd64)"
 IMG="$WORK/glaze/packaging/taocilinux/image"
 bash "$IMG/stage.sh"
 export TAOCI_ARCH=amd64 TAOCI_ISO_WORK=/work/iso TAOCI_ISO_OUT="$OUT" TAOCI_NO_LOCK=1 TAOCI_MIN_FREE_GB=14
-bargs=(); [ "$SLIM" = 1 ] && bargs+=(--slim); [ "$KEEP" = 1 ] && bargs+=(--keep)
+bargs=(); [ "$LIGHT" = 1 ] && bargs+=(--light); [ "$KEEP" = 1 ] && bargs+=(--keep)
 bash "$IMG/build.sh" ${bargs[@]+"${bargs[@]}"}
 log "ISO written to $OUT"

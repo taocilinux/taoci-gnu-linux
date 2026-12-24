@@ -3,8 +3,8 @@ name: Build live ISO (x86_64)
 on:
   workflow_dispatch:
     inputs:
-      slim:
-        description: "Slim image (no LibreOffice/GIMP/Inkscape/VLC/Thunderbird)"
+      light:
+        description: "Light image (no LibreOffice/GIMP/Inkscape/VLC/Thunderbird)"
         type: boolean
         default: false
   push:
@@ -28,7 +28,7 @@ jobs:
 
       - name: Build ISO
         env:
-          TAOCI_ISO_VARIANT: ${{ inputs.slim && 'slim' || '' }}
+          TAOCI_ISO_VARIANT: ${{ inputs.light && 'light' || '' }}
         run: build/x86/build-iso.sh
 
       - name: Checksum

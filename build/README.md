@@ -8,7 +8,7 @@ It needs an x86_64 machine with Docker, 8 GB RAM, 40 GB of free disk and up to a
 
 ```bash
 git clone https://github.com/taocilinux/taoci-gnu-linux.git && cd taoci-gnu-linux
-build/x86/build-iso.sh            # --slim leaves out LibreOffice, GIMP, Inkscape, VLC and Thunderbird
+build/x86/build-iso.sh            # --light leaves out LibreOffice, GIMP, Inkscape, VLC and Thunderbird
 sha256sum -c out/taoci-gnulinux-amd64.iso.sha256
 ```
 
