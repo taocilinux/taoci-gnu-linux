@@ -4,6 +4,8 @@
 [ -x /usr/sbin/taoci-fw ] || exit 0   # package removed, this file stays until it is purged
 [ "$2" = up ] || [ "$2" = connectivity-change ] || exit 0
 [ -n "${CONNECTION_UUID:-}" ] || exit 0
+# Loopback, bridges, containers and VPNs say nothing about the network the computer is in.
+case "$(nmcli -g connection.type connection show "$CONNECTION_UUID" 2>/dev/null)" in *ethernet|*wireless) ;; *) exit 0 ;; esac
 zone=$(nmcli -g connection.zone connection show "$CONNECTION_UUID" 2>/dev/null)
 [ "$zone" = home ] && exec /usr/sbin/taoci-fw home
 exec /usr/sbin/taoci-fw public

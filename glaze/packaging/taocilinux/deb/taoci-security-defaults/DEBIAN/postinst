@@ -29,11 +29,15 @@ case "$1" in
     fi
     [ -e /etc/nftables.d/profile-active.nft ] || ln -s profile-public.nft /etc/nftables.d/profile-active.nft
     mkdir -p /var/lib/taoci
-    # enable works offline too, so the image build (a chroot without systemd running) gets the firewall
-    systemctl enable nftables.service apparmor.service >/dev/null 2>&1 || true
+    # enable works offline too, so the image build (a chroot without systemd running) gets the firewall. First install
+    # only: an admin's "systemctl disable" survives upgrades.
+    [ -n "$2" ] || systemctl enable nftables.service apparmor.service >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then
       sysctl --system >/dev/null 2>&1 || true
-      systemctl restart nftables.service >/dev/null 2>&1 || true
+      if [ -z "$2" ]; then systemctl restart nftables.service >/dev/null 2>&1 || true
+      elif systemctl is-active -q nftables.service && grep -q '^include "/etc/nftables.d/10-taoci.nft"' "$conf"; then
+        /usr/sbin/taoci-fw load || true
+      fi
     fi
     command -v update-grub >/dev/null && update-grub >/dev/null 2>&1 || true
     ;;
