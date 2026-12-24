@@ -33,20 +33,27 @@ mapfile -t glaze_sources < "$ROOT/packages/glaze/sources"
 build glaze "${glaze_sources[@]}"
 build apps taoci-apps packages/apps
 
-# The arm64 Glaze package comes from .github/workflows/glaze-arm64.yml. Without a new one, the last one stays.
-arm_url="${TAOCI_ARM64_URL:-https://github.com/taocilinux/taoci-gnu-linux/releases/download/glaze-arm64}"
-rm -rf "$S/arm64.new"; mkdir "$S/arm64.new"
-if (cd "$S/arm64.new" && curl -fsSL --retry 3 --connect-timeout 20 -o SHA256SUMS "$arm_url/SHA256SUMS" \
-    && [ "$(grep -cE '^[0-9a-f]{64}  glaze-desktop_[0-9.]+_arm64\.deb$' SHA256SUMS)" = "$(grep -c '' SHA256SUMS)" ] \
-    && f="$(awk '{print $2}' SHA256SUMS)" && curl -fsSL --retry 3 --connect-timeout 20 -o "$f" "$arm_url/$f" \
-    && sha256sum -c --quiet SHA256SUMS); then
-  rm -rf "$S/arm64"; mv "$S/arm64.new" "$S/arm64"
-else
-  echo "$(date -Is) no arm64 Glaze package from $arm_url: the last one stays" >&2
-fi
+# The arm64 packages come from .github/workflows/desktop-arm64.yml. Without new ones, the last ones stay.
+arm_url="${TAOCI_ARM64_URL:-https://github.com/taocilinux/taoci-gnu-linux/releases/download}"
+fetch() { curl -fsSL --retry 3 --connect-timeout 20 -o "$2" "$1/$2"; }
+arm64() ( # half; runs in the new directory
+  cd "$S/arm64-$1.new" && fetch "$arm_url/$1-arm64" SHA256SUMS || exit 1
+  # only checksum lines of arm64 packages, nothing that could name another path
+  [ -s SHA256SUMS ] && ! grep -qvE '^[0-9a-f]{64}  [a-z0-9][a-z0-9.+-]*_[0-9.]+_arm64\.deb$' SHA256SUMS || exit 1
+  while read -r _ f; do fetch "$arm_url/$1-arm64" "$f" || exit 1; done < SHA256SUMS
+  sha256sum -c --quiet SHA256SUMS
+)
+for half in glaze apps; do
+  rm -rf "$S/arm64-$half.new"; mkdir "$S/arm64-$half.new"
+  if arm64 "$half"; then
+    rm -rf "$S/arm64-$half"; mv "$S/arm64-$half.new" "$S/arm64-$half"
+  else
+    echo "$(date -Is) no arm64 packages for $half from $arm_url: the last ones stay" >&2
+  fi
+done
 
 rm -rf "$S/out"; mkdir "$S/out"
-for d in "$S"/glaze/*.deb "$S"/arm64/*.deb "$S"/apps/*.deb; do
+for d in "$S"/glaze/*.deb "$S"/apps/*.deb "$S"/arm64-*/*.deb; do
   [ -f "$d" ] || continue
   # A package whose version did not change keeps the bytes already staged: the APT repo must never carry two different
   # files under one name.

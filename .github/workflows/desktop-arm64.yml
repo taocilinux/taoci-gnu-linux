@@ -1,0 +1,72 @@
+name: Desktop packages (arm64)
+
+# The build host is x86_64, so GitHub's arm64 runner builds Glaze and the Taoci apps for arm64.
+# packages/desktop/nightly.sh takes them from the releases "glaze-arm64" and "apps-arm64" and stages them next to the
+# amd64 packages.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta, glaze-arm64]
+    paths:   # packages/glaze/sources
+      - glaze/Cargo.lock
+      - glaze/Cargo.toml
+      - glaze/apps/glaze-settings/**
+      - glaze/apps/glaze-shell/**
+      - glaze/assets/**
+      - glaze/crates/**
+      - glaze/data/**
+      - glaze/docs/man/**
+      - glaze/packaging/completions/**
+      - glaze/packaging/sway/**
+      - glaze/packaging/taocilinux/bin/**
+      - glaze/packaging/taocilinux/deb/taoci-base/usr/lib/os-release
+      - glaze/packaging/taocilinux/etc/profile.d/**
+      - glaze/themes/**
+      - glaze/vendor/**
+      - packages/glaze/**
+      - taoci-apps/**
+      - packages/apps/**
+      - .github/workflows/desktop-arm64.yml
+
+permissions:
+  contents: write   # the releases
+
+concurrency:
+  group: desktop-arm64
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [glaze, apps]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the package version is a commit time
+      - run: packages/${{ matrix.half }}/build-debs.sh out
+        env:
+          TAOCI_ARCH: arm64
+      - name: Replace the packages in the release
+        if: github.ref == 'refs/heads/beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.half }}-arm64
+        run: |
+          (cd out && rm -f ./*_all.deb && sha256sum -- *.deb > SHA256SUMS)   # the build host publishes those
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target beta \
+            --title "Desktop packages for arm64 (${{ matrix.half }})" --notes "Built from beta for the Taoci APT repository. Install them with apt, not from here."
+          gh release upload "$TAG" out/*.deb out/SHA256SUMS --clobber
+          # packages of the previous build
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r f; do
+            [ -e "out/$f" ] || gh release delete-asset "$TAG" "$f" --yes
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.half }}-arm64
+          path: out/
+          compression-level: 0
+          retention-days: 14
