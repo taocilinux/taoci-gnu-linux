@@ -10,6 +10,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="$HERE/.."; ROOT=""; ISO=""
 while [ $# -gt 0 ]; do case "$1" in --rootfs) ROOT="$2"; shift 2;; --iso-tree) ISO="$2"; shift 2;; *) PKG="$1"; shift;; esac; done
 fail=0; bad() { echo "FAIL: $*" >&2; fail=1; }
+flag() { local l; while read -r l; do bad "$1 $l"; done; }  # one failure per line of stdin; use < <(...), a pipe loses $fail
 
 # Lines containing Debian that are fine: attribution, ID_LIKE, upstream codename vars, URLs of deb.debian.org etc.
 ALLOW='DEBIAN_FRONTEND|from Debian|Debian components|calamares-settings-debian|based on Debian|ID_LIKE=|DEBIAN_CODENAME|[a-z.]*debian\.org|Debian-security|debian-archive-keyring|debian-security|Debian [0-9]+|\(Debian\)|/debian|debootstrap|dpkg|[Dd]ebian-|--mode debian|On Debian systems|its Debian picture|taoci-grub-theme/source/icons.py'
@@ -18,12 +19,11 @@ scan() {  # dir ; flag Debian mark lines
     | grep -Eiv "$ALLOW" | grep -Eiv '^\S+:[0-9]+:\s*#' || true
 }
 hits=$(scan "$PKG"); [ -z "$hits" ] || { bad "Debian mark in packaging:"; echo "$hits" | head -20 >&2; }
-grep -rIn --exclude-dir=tests -E 'Debian Taoci|Taoci Debian|desktop-base|debian-logo|openlogo' "$PKG" 2>/dev/null \
-  | grep -Ev ':[0-9]+:\s*#' | while read -r l; do echo "FAIL: forbidden mark: $l" >&2; done | grep -q . && fail=1
-grep -rIn --exclude-dir=tests -E 'ID *= *"?debian|ID *== *"?debian|\$ID" *= *"?debian' "$PKG" 2>/dev/null \
-  | while read -r l; do echo "FAIL: ID=debian check: $l" >&2; done | grep -q . && fail=1
+flag "forbidden mark:" < <(grep -rIn --exclude-dir=tests -E 'Debian Taoci|Taoci Debian|desktop-base|debian-logo|openlogo' "$PKG" 2>/dev/null \
+  | grep -Ev ':[0-9]+:\s*#')
+flag "ID=debian check:" < <(grep -rIn --exclude-dir=tests -E 'ID *= *"?debian|ID *== *"?debian|\$ID" *= *"?debian' "$PKG" 2>/dev/null)
 # The boot menu's debian.png is our own jar drawing, for an installed Debian next to Taoci (GRUB finds icons by name).
-find "$PKG" -type f ! -path '*/grub/themes/taoci/*/icons/*' \( -iname '*swirl*' -o -iname 'debian*.png' -o -iname 'debian*.svg' \) | while read -r f; do echo "FAIL: Debian artwork $f" >&2; done | grep -q . && fail=1
+flag "Debian artwork:" < <(find "$PKG" -type f ! -path '*/grub/themes/taoci/*/icons/*' \( -iname '*swirl*' -o -iname 'debian*.png' -o -iname 'debian*.svg' \))
 
 osr() {  # file
   f="$1"; [ -r "$f" ] || { bad "missing $f"; return; }
