@@ -1,6 +1,6 @@
 # Taoci GNU/Linux ISO (live-build recipe)
 
-Status: the recipe is written but has not been built or booted yet. Run it on the arm64 dev VM only.
+The x86_64 image is built from this recipe every night ([build/README.md](../../../../build/README.md)). The arm64 image is built by hand on the arm64 dev VM as described here, and is tested less.
 
 ## What it produces
 `taoci-gnulinux-arm64.iso`: a bootable UEFI arm64 live image of Taoci GNU/Linux (Debian testing base) with the preinstalled apps from
@@ -22,14 +22,7 @@ packaging/taocilinux/image/build.sh --slim   # or without --slim for the full ap
 `build.sh` takes `flock /tmp/heavy-build.lock`, checks free disk first (8 GB slim, 16 GB full), runs `lb build` under `nice`,
 and removes `~/taoci-iso-work` on exit (success or failure; `--keep` to inspect).
 
-## Resource estimate (not measured yet)
-| | slim | full |
-|---|---|---|
-| download | ~0.9 GB | ~2.5 GB |
-| peak disk (chroot + apt cache + squashfs + iso) | ~7 GB | ~14 GB (does NOT fit in the VM's 12 GB free) |
-| ISO size | ~1.3 GB | ~2.8 GB |
-| time (4 vCPU, shared VM) | ~30-50 min | ~60-100 min |
-The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 or build elsewhere).
+The slim image needs about 8 GB of free disk while it builds, the full one 16 GB.
 
 ## Layout
 - `auto/config`: live-build options (forky, arm64, grub-efi, iso-hybrid, username `glaze`).
@@ -42,8 +35,8 @@ The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 o
 
 ## Known gaps
 - No `.deb` for Glaze or the Taoci apps: they travel as staged files under `/usr/local` (see `../../taoci-apps/PACKAGING-TODO.md`).
-- Installer (Calamares) written but not yet run from a booted ISO (see "Installer").
-- Boot test in QEMU (UEFI `edk2-aarch64-code.fd`) not done; Plymouth in the initramfs not verified.
+- The arm64 image has no automatic boot test.
+- Installing has been tested in a virtual machine only.
 
 ## Installer
 "Install Taoci GNU/Linux" (Calamares 3.3, Debian's `calamares` package with Taoci's own settings; `calamares-settings-debian` is not used).
@@ -53,7 +46,7 @@ The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 o
   so it is already inside the squashfs that gets copied.
 - Settings: `config/includes.chroot/etc/calamares/` - `settings.conf` (sequence), `branding/taoci/` (Glaze Clay look: ink sidebar, paper pages,
   terracotta current step and primary button; `show.qml` slideshow; logo/welcome images from `brand/taoci`), `modules/*.conf`.
-- What the install does: partition (erase disk or manual; GPT + 512 MiB ESP; ext4 default, btrfs/xfs; optional LUKS1 full-disk encryption;
+- What the install does: partition (erase disk or manual; GPT + 512 MiB ESP; Btrfs default, ext4/xfs; optional LUKS1 full-disk encryption;
   swap file), `unpackfs` copies `/run/live/medium/live/filesystem.squashfs`, `users` creates the chosen user (in `sudo`; root stays locked;
   hostname `taoci`), `packages` removes live-boot/live-config/live-tools and calamares from the copy, `shellprocess@taoci`
   (`/usr/lib/taoci/calamares-finalize`) removes the live tty1 autologin drop-in, the live user `glaze` and the installer files, keeps Taoci in
@@ -71,13 +64,6 @@ The slim variant fits the VM now; the full ISO needs more disk (grow the qcow2 o
   locale isn't UTF-8 (`--plain` forces that, `--check` stops after the checks). If Calamares crashes it says so and names the log.
 - First boot in live: `taoci-live-hint.service` (systemd user unit, only when `/run/live/medium` exists) adds the desktop shortcut to
   `~/.config/glaze/desktop.toml` and shows one notification pointing at the installer.
-- Checks done (2026-11-19): YAML of every config parses (PyYAML); shellcheck 0.11 clean on hook 0400, `taoci-install`,
-  `calamares-finalize`, `calamares-autologin`, `taoci-live-hint`, `auto/config`. In the arm64 dev VM (Debian 13, `calamares` 3.3.14, Qt6)
-  `calamares -d -c <copy of etc/calamares>` loaded the branding, all 8 view steps and every job module of the sequence with no config errors,
-  ran the requirement checks and loaded `show.qml`; on a headless Sway it showed the Taoci-branded welcome page
-  (`docs/screens/installer/cal-welcome.png`; it reports "no partitions" because the VM's only disk holds `/`).
-- Not testable without booting the ISO: partitioning, unpackfs from the real live medium, the GRUB install on real/virtual firmware,
-  LUKS unlock at boot, the first boot of the installed system into Glaze, and the desktop icon/notification in a live session.
 
 ## Installed system: Btrfs and snapshots
 
