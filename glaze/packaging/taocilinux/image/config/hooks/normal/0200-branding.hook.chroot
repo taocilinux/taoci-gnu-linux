@@ -3,10 +3,22 @@
 set -e
 # The local Taoci debs in one call, so apt resolves their dependencies on each other (taoci-base needs
 # taoci-tuning) and on the archive: snapper and grub-btrfs (Taoci archive), zram and I/O scheduler defaults.
+# A deb from the checkout is used only when it is newer than the archive's: a package list may have pulled in the
+# archive's build already, and apt calls replacing it with another build of the same version a downgrade.
 d=/usr/share/taoci
-debs="$d/taoci-base.deb $d/taoci-tuning.deb $d/taoci-snapshot.deb $d/taoci-tools-helper.deb $d/taoci-privacy.deb $d/taoci-security-defaults.deb $d/taoci-grub-theme.deb"
-apt-get install -y --no-install-recommends $debs
-rm $debs
+pkgs=
+for p in taoci-base taoci-tuning taoci-snapshot taoci-tools-helper taoci-privacy taoci-security-defaults taoci-grub-theme; do
+    ours=$(dpkg-deb -f "$d/$p.deb" Version)
+    archive=$(LC_ALL=C apt-cache policy "$p" | sed -n 's/^  Candidate: //p')
+    case "$archive" in
+        ""|"(none)") newer=1 ;;
+        *) newer=0; dpkg --compare-versions "$ours" gt "$archive" && newer=1 ;;
+    esac
+    if [ "$newer" = 1 ]; then echo "$p: $ours from the checkout"; pkgs="$pkgs $d/$p.deb"
+    else echo "$p: $archive from the archive"; pkgs="$pkgs $p"; fi
+done
+apt-get install -y --no-install-recommends $pkgs
+rm "$d"/taoci-*.deb
 echo taoci > /etc/hostname
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
 # Window buttons default (usr/share/glib-2.0/schemas/90_taoci.gschema.override)
