@@ -1,0 +1,29 @@
+Source: taoci-store
+Section: admin
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-python3,
+ meson (>= 0.60),
+ python3,
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-store
+Architecture: all
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ apt,
+ gir1.2-adw-1,
+ gir1.2-gtk-4.0,
+ python3-gi,
+ pkexec,
+ taoci-icon-theme,
+Recommends:
+ flatpak,
+ mate-polkit | polkit-1-auth-agent,
+Description: app store for APT and Flathub
+ Search, install and remove apps from the Taoci repositories and from
+ Flathub in one window. System changes go through polkit.

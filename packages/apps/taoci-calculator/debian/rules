@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export DEB_LDFLAGS_MAINT_APPEND = -Wl,-O1 -Wl,-z,defs
+
+%:
+	dh $@
+
+# The app uses its own static library. The gcalc and gci libraries are for other programs, Debian ships those.
+override_dh_auto_configure:
+	dh_auto_configure -- -Dgcalc=false -Dgci=false -Ddisable-introspection=true -Ddoc=false

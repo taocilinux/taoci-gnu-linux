@@ -26,7 +26,7 @@ thunar_sendto_email_LDADD =						\
 	$(LIBXFCE4UTIL_LIBS)						\
 	$(PLATFORM_LDFLAGS)
 
-desktopdir = $(datadir)/Thunar/sendto
+desktopdir = $(datadir)/taoci-files/sendto
 desktop_in_in_files = thunar-sendto-email.desktop.in.in
 desktop_in_files = $(desktop_in_in_files:.desktop.in.in=.desktop.in)
 %.desktop.in: %.desktop.in.in

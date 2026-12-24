@@ -1,0 +1,40 @@
+Source: taoci-terminal
+Section: x11
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ libfcft-dev (>= 3.3.1),
+ libfontconfig-dev,
+ libfreetype-dev,
+ libharfbuzz-dev,
+ libpixman-1-dev,
+ libtllist-dev (>= 1.0.4),
+ libutf8proc-dev,
+ libwayland-dev,
+ libxkbcommon-dev,
+ meson (>= 0.59),
+ ninja-build,
+ pkgconf,
+ systemd-dev,
+ wayland-protocols (>= 1.41),
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-terminal
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ foot-terminfo,
+ fonts-noto-mono | fonts-noto-core,
+ procps,
+Recommends:
+ libutempter0,
+ xdg-utils,
+Provides:
+ x-terminal-emulator,
+Description: Taoci terminal emulator
+ The Wayland terminal emulator of Taoci GNU/Linux. A fork of foot 1.21 with
+ the Taoci light and dark colours, which follow the desktop's colour scheme
+ in open windows. Installable next to Debian's foot.

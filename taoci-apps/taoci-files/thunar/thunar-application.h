@@ -46,7 +46,7 @@ typedef enum
 #define THUNAR_APPLICATION_GET_CLASS(obj) (G_TYPE_INSTANCE_GET_CLASS ((obj), THUNAR_TYPE_APPLICATION, ThunarApplicationClass))
 
 GType
-thunar_application_get_type (void) G_GNUC_CONST;
+thunar_application_get_type (void);
 
 ThunarApplication *
 thunar_application_get (void);
@@ -204,6 +204,9 @@ thunar_application_get_thumbnail_cache (ThunarApplication *application);
 
 gboolean
 thunar_application_accel_map_init (ThunarApplication *application);
+
+void
+thunar_application_malloc_trim_on_idle (ThunarApplication *application);
 
 G_END_DECLS;
 

@@ -65,7 +65,7 @@ thunar-uca.gresource.c: thunar-uca.gresource.xml $(resource_files)
 	$(AM_V_GEN) $(GLIB_COMPILE_RESOURCES) $< \
 		--target=$@ --sourcedir=$(srcdir) --generate-source
 
-defaultsdir = $(sysconfdir)/xdg/Thunar
+defaultsdir = $(sysconfdir)/xdg/taoci-files
 defaults_in_files = uca.xml.in
 defaults_DATA = $(defaults_in_files:.xml.in=.xml)
 $(defaults_DATA): $(defaults_in_files) Makefile

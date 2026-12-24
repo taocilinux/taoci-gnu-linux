@@ -51,7 +51,7 @@ taocitheme_DATA = taoci-theme/taoci-light.css taoci-theme/taoci-dark.css
 desktopdir = $(datadir)/applications
 desktop_in_in_files = 							\
 	org.taoci.Files.desktop.in.in						\
-	thunar-bulk-rename.desktop.in.in
+	org.taoci.Files.BulkRename.desktop.in.in
 desktop_in_files = $(desktop_in_in_files:.desktop.in.in=.desktop.in)
 %.desktop.in: %.desktop.in.in Makefile
 	$(AM_V_GEN) $(SED) -e "s,\@HELPERDIR\@,$(HELPER_PATH_PREFIX),g" < $< > $@

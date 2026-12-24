@@ -1,0 +1,29 @@
+u /etc/systemd/user/default.target.wants/taoci-welcome-firstrun.service /usr/local/lib/systemd/user/taoci-welcome-firstrun.service
+f /usr/local/bin/taoci-drivers
+f /usr/local/bin/taoci-repair
+f /usr/local/bin/taoci-update
+f /usr/local/bin/taoci-welcome
+f /usr/local/lib/systemd/user/taoci-welcome-firstrun.service
+f /usr/local/lib/taoci-tools/taoci-welcome-firstrun
+f /usr/local/share/applications/org.taoci.drivers.desktop
+f /usr/local/share/applications/org.taoci.repair.desktop
+f /usr/local/share/applications/org.taoci.update.desktop
+f /usr/local/share/applications/org.taoci.welcome.desktop
+f /usr/local/share/icons/hicolor/scalable/apps/taoci-logo-on-dark.svg
+f /usr/local/share/taoci-tools/taoci_tools/__init__.py
+f /usr/local/share/taoci-tools/taoci_tools/common.py
+f /usr/local/share/taoci-tools/taoci_tools/drivers.py
+f /usr/local/share/taoci-tools/taoci_tools/repair.py
+f /usr/local/share/taoci-tools/taoci_tools/update.py
+f /usr/local/share/taoci-tools/taoci_tools/welcome.py
+caches
+d /usr/local/share/icons/hicolor/scalable/apps
+d /usr/local/share/icons/hicolor/scalable
+d /usr/local/lib/systemd/user
+d /usr/local/share/icons/hicolor
+d /usr/local/share/taoci-tools/taoci_tools
+d /usr/local/lib/systemd
+d /usr/local/lib/taoci-tools
+d /usr/local/share/applications
+d /usr/local/share/icons
+d /usr/local/share/taoci-tools

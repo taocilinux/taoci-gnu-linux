@@ -200,6 +200,13 @@ thunarx_provider_module_load (GTypeModule *type_module)
       /* load the module using the runtime link editor */
       path = g_build_filename (dirs[i], type_module->name, NULL);
 
+      /* the plugin is in only one of the directories */
+      if (!g_file_test (path, G_FILE_TEST_EXISTS))
+        {
+          g_free (path);
+          continue;
+        }
+
       module->library = g_module_open (path, G_MODULE_BIND_LAZY | G_MODULE_BIND_LOCAL);
 
       /* check if the load operation was successfull */

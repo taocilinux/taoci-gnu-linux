@@ -90,7 +90,7 @@ thunar_dialogs_show_create (gpointer     parent,
                             const gchar *title)
 {
   GtkWidget         *dialog;
-  GtkWindow         *window;
+  GtkWindow         *window = NULL;
   GdkScreen         *screen;
   GError            *error = NULL;
   gchar             *name = NULL;
@@ -225,7 +225,7 @@ thunar_dialogs_show_rename_file (gpointer               parent,
   ThunarIconFactory *icon_factory;
   GtkIconTheme      *icon_theme;
   gint               scale_factor;
-  const gchar       *filename;
+  gchar             *filename;
   const gchar       *text;
   ThunarJob         *job = NULL;
   GtkWidget         *dialog;
@@ -234,7 +234,7 @@ thunar_dialogs_show_rename_file (gpointer               parent,
   GtkWidget         *grid;
   XfceFilenameInput *filename_input;
   GtkEntry          *filename_input_entry;
-  GtkWindow         *window;
+  GtkWindow         *window = NULL;
   GdkScreen         *screen;
   GdkPixbuf         *icon;
   cairo_surface_t   *surface;
@@ -250,8 +250,9 @@ thunar_dialogs_show_rename_file (gpointer               parent,
   /* parse the parent window and screen */
   screen = thunar_util_parse_parent (parent, &window);
 
-  /* get the filename of the file */
-  filename = thunar_file_get_basename (file);
+  /* Get the filename of the file. We create our own copy of the string because the file
+   * can be modified by another process while the rename is in progress (issue #1639). */
+  filename = g_strdup (thunar_file_get_basename (file));
 
   /* create a new dialog window */
   title = g_strdup_printf (_("Rename \"%s\""), filename);
@@ -385,6 +386,8 @@ thunar_dialogs_show_rename_file (gpointer               parent,
       gtk_widget_destroy (dialog);
     }
 
+  g_free (filename);
+
   return job;
 }
 
@@ -483,7 +486,7 @@ thunar_dialogs_show_error (gpointer      parent,
                            ...)
 {
   GtkWidget *dialog;
-  GtkWindow *window;
+  GtkWindow *window = NULL;
   GdkScreen *screen;
   va_list    args;
   gchar     *primary_text;
@@ -1042,7 +1045,7 @@ thunar_dialogs_show_insecure_program (gpointer     parent,
                                       const gchar *command)
 {
   GdkScreen *screen;
-  GtkWindow *window;
+  GtkWindow *window = NULL;
   gint       response;
   GtkWidget *dialog;
   GString   *secondary;
@@ -1237,7 +1240,7 @@ thunar_dialog_ask_execute (const ThunarFile *file,
                            gboolean          single_file)
 {
   GtkWidget *dialog;
-  GtkWindow *window;
+  GtkWindow *window = NULL;
   GdkScreen *screen;
   gint       response;
   gchar     *dialog_text;

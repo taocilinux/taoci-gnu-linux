@@ -54,6 +54,8 @@ taoci_theme_init (void)
 
   if (screen == NULL) return;
   g_object_set (settings, "gtk-icon-theme-name", "Taoci", "gtk-font-name", "Inter 10", NULL);
+  /* the copy and move icons are private: Debian's thunar-data owns those names in /usr/share/icons */
+  gtk_icon_theme_append_search_path (gtk_icon_theme_get_for_screen (screen), TAOCI_THEME_DIR G_DIR_SEPARATOR_S "icons");
   if (src != NULL && g_settings_schema_source_lookup (src, "org.gnome.desktop.interface", TRUE) != NULL)
     {
       taoci_gsettings = g_settings_new ("org.gnome.desktop.interface");

@@ -1,0 +1,31 @@
+Source: taoci-tools
+Section: admin
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-python3,
+ meson (>= 0.60),
+ python3,
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-tools
+Architecture: all
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ gir1.2-adw-1,
+ gir1.2-gtk-4.0,
+ pciutils,
+ python3-gi,
+ libglib2.0-bin,
+ taoci-icon-theme,
+ taoci-store,
+ taoci-tools-helper,
+Recommends:
+ flatpak,
+ mokutil,
+Description: Taoci system tools
+ Update Manager, Driver Manager, Welcome, and Snapshots & Repair. Changes to
+ the system go through the fixed commands of taoci-tools-helper.

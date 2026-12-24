@@ -176,7 +176,7 @@ po/remove-potcdate.sin
 thunar/libthunar.a
 po/remove-potcdate.sed
 po/thunar.pot
-!thunar/thunar-settings.desktop.in
+!thunar/org.taoci.Files.Settings.desktop.in
 !plugins/thunar-tpa/thunar-tpa.desktop.in
 !plugins/thunar-tpa/thunar-tpa-bindings.xml
 !docs/reference/thunar/thunar-overrides.txt

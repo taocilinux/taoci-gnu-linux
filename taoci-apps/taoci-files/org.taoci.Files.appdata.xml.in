@@ -5,7 +5,7 @@
   <id>org.taoci.Files</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-2.0</project_license>
-  <launchable type="desktop-id">thunar.desktop</launchable>
+  <launchable type="desktop-id">org.taoci.Files.desktop</launchable>
   <name>Taoci Files</name>
   <summary>File Browser</summary>
   <description>
@@ -15,10 +15,8 @@
       clean two-pane design for browsing all your files.
     </p>
   </description>
-  <url type="homepage">https://xfce.org</url>
-  <url type="bugtracker">https://gitlab.xfce.org/xfce/thunar</url>
-  <url type="help">https://docs.xfce.org/xfce/thunar/start</url>
-  <url type="contact">https://docs.xfce.org/contribute/dev/start#communication_with_the_xfce_development_team</url>
+  <url type="homepage">https://github.com/taocilinux/taoci-gnu-linux</url>
+  <url type="bugtracker">https://github.com/taocilinux/taoci-gnu-linux/issues</url>
 
   <screenshots>
     <screenshot type="default">
@@ -33,6 +31,6 @@
 
   <project_group>Xfce</project_group>
   <update_contact>xfce4-dev@xfce.org</update_contact>
-  <translation type="gettext">Taoci Files</translation>
+  <translation type="gettext">taoci-files</translation>
   <content_rating type="oars-1.1"/>
 </component>

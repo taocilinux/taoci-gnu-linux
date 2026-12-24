@@ -1,0 +1,28 @@
+Source: taoci-apps
+Section: metapackages
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+Standards-Version: 4.7.2
+Homepage: https://github.com/taocilinux/taoci-gnu-linux
+
+Package: taoci-apps
+Architecture: all
+Depends:
+ ${misc:Depends},
+ taoci-icon-theme,
+ taoci-files,
+ taoci-terminal,
+ taoci-text,
+ taoci-calculator,
+ taoci-monitor,
+ taoci-viewer,
+ taoci-store,
+ taoci-tools,
+Recommends:
+ papers,
+Description: Taoci desktop apps (metapackage)
+ Installs all the Taoci apps: Files, Terminal, Text, Calculator, Monitor,
+ Viewer, Store, the Taoci Tools and their icon theme. Makes them the default
+ applications of the Glaze session.

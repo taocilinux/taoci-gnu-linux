@@ -1,0 +1,32 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: GNOME Calculator
+Source: https://gitlab.gnome.org/GNOME/gnome-calculator
+Comment:
+ Taoci Calculator is a fork of GNOME Calculator 48.1 (commit 085ea4b91f12954ef655b92a89ef03c46b9c90d8).
+ The modified source is https://github.com/taocilinux/taoci-gnu-linux/tree/beta/taoci-apps/taoci-calculator
+ and NOTICE-TAOCI.md in it lists the changes.
+
+Files: *
+Copyright: 2008-2011 Robert Ancell
+           1987-2008 Sun Microsystems, Inc.
+           2004-2008 Sami Pietila
+           2026 Taoci GNU/Linux contributors
+License: GPL-3+
+
+Files: debian/*
+Copyright: 2026 Taoci GNU/Linux contributors
+License: GPL-3+
+
+License: GPL-3+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".

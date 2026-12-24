@@ -22,4 +22,4 @@ Licence: MIT (see `LICENSE`); all upstream copyright notices are kept. The Taoci
   `xdg-open`, beam cursor, server-side decorations preferred.
 - Upstream `completions`, `icons`, `utils`, systemd units, themes and man pages are not installed
   (docs disabled in the build recipe); build with `-Dwerror=false` (newer xdg-shell enum values).
-- Build: see `../build-all.sh`.
+- Build: `../../packages/apps/taoci-terminal`.

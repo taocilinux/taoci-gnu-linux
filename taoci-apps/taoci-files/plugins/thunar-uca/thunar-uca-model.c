@@ -267,6 +267,24 @@ thunar_uca_model_tree_model_init (GtkTreeModelIface *iface)
 
 
 static void
+thunar_uca_model_move_old_config (void)
+{
+  gchar *old_path = g_build_filename (g_get_user_config_dir (), "Taoci Files", "uca.xml", NULL);
+  gchar *new_path;
+
+  if (g_file_test (old_path, G_FILE_TEST_IS_REGULAR))
+    {
+      new_path = xfce_resource_save_location (XFCE_RESOURCE_CONFIG, "taoci-files/uca.xml", TRUE);
+      if (new_path != NULL && !g_file_test (new_path, G_FILE_TEST_EXISTS) && g_rename (old_path, new_path) != 0)
+        g_warning ("Failed to move `%s' to `%s'", old_path, new_path);
+      g_free (new_path);
+    }
+  g_free (old_path);
+}
+
+
+
+static void
 thunar_uca_model_init (ThunarUcaModel *uca_model)
 {
   GError *error = NULL;
@@ -275,8 +293,11 @@ thunar_uca_model_init (ThunarUcaModel *uca_model)
   /* generate a unique stamp */
   uca_model->stamp = g_random_int ();
 
+  /* actions saved by the first Taoci releases are in "Taoci Files", move them to the directory everything else uses */
+  thunar_uca_model_move_old_config ();
+
   /* determine the path to the uca.xml config */
-  filename = xfce_resource_lookup (XFCE_RESOURCE_CONFIG, "Taoci Files/uca.xml");
+  filename = xfce_resource_lookup (XFCE_RESOURCE_CONFIG, "taoci-files/uca.xml");
   if (G_LIKELY (filename != NULL))
     {
       /* try to load the file */
@@ -1512,7 +1533,7 @@ thunar_uca_model_save (ThunarUcaModel *uca_model,
   g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
   /* determine the save location */
-  path = xfce_resource_save_location (XFCE_RESOURCE_CONFIG, "Taoci Files/uca.xml", TRUE);
+  path = xfce_resource_save_location (XFCE_RESOURCE_CONFIG, "taoci-files/uca.xml", TRUE);
   if (G_UNLIKELY (path == NULL))
     {
       g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_IO, _("Failed to determine save location for uca.xml"));
