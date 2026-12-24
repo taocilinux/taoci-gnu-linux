@@ -118,6 +118,8 @@ done < "$K/config/taoci.config"
 log "make bindeb-pkg $KREL ($PKGVER), -j$JOBS"
 rm -f "$W"/*.deb "$W"/*.buildinfo "$W"/*.changes
 export KBUILD_BUILD_USER=taoci KBUILD_BUILD_HOST=taocilinux.org KDEB_COMPRESS=xz
+# The debug symbols are about 7 GB and are never published. Packing them took longer than the rest of the packaging.
+export DEB_BUILD_PROFILES=pkg.linux-taoci.nokerneldbg
 make -s -j"$JOBS" bindeb-pkg KDEB_PKGVERSION="$PKGVER" KDEB_SOURCENAME=linux-taoci \
   DPKG_FLAGS=-d > "$W/build.log" 2>&1 || { tail -n 80 "$W/build.log" >&2; echo "kernel build failed (full log: $W/build.log)" >&2; exit 1; }
 IMG_DEB="$W/linux-image-${KREL}_${PKGVER}_amd64.deb"
@@ -146,7 +148,8 @@ CTL
   rm -rf "$d"
 }
 meta linux-image-taoci "linux-image-${KREL} (= ${PKGVER})" "Taoci GNU/Linux kernel image (metapackage)"
-meta linux-headers-taoci "linux-headers-${KREL} (= ${PKGVER}), linux-image-taoci (= ${PKGVER})" \
+# gcc and make: Taoci installs no recommended packages, and without /usr/bin/cc no DKMS driver builds
+meta linux-headers-taoci "linux-headers-${KREL} (= ${PKGVER}), linux-image-taoci (= ${PKGVER}), gcc, make" \
   "Header files for the Taoci GNU/Linux kernel (metapackage)"
 
 # ---- 7. DKMS: the proprietary drivers Taoci's driver manager offers must build against this kernel
