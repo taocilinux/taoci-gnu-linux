@@ -75,7 +75,12 @@ rsync -a --delete --exclude .git --exclude 'target' --exclude 'out' --exclude '_
 log "live-build (amd64)"
 IMG="$WORK/glaze/packaging/taocilinux/image"
 bash "$IMG/stage.sh"
-export TAOCI_ARCH=amd64 TAOCI_ISO_WORK=/work/iso TAOCI_ISO_OUT="$OUT" TAOCI_NO_LOCK=1 TAOCI_MIN_FREE_GB=14
+# dpkg forces every package to the disk, and on a busy disk that was most of the build time. A volatile overlay skips
+# it: after a crash the work tree is worthless, and it is rebuilt from nothing anyway.
+rm -rf /work/iso /work/upper /work/overlay-work; mkdir -p /work/empty /work/upper /work/overlay-work /work/build
+mount -t overlay -o volatile,lowerdir=/work/empty,upperdir=/work/upper,workdir=/work/overlay-work taoci-build /work/build ||
+  echo "no volatile overlay here, building without it (slower)" >&2
+export TAOCI_ARCH=amd64 TAOCI_ISO_WORK=/work/build/iso TAOCI_ISO_OUT="$OUT" TAOCI_NO_LOCK=1 TAOCI_MIN_FREE_GB=14
 bargs=(); [ "$LIGHT" = 1 ] && bargs+=(--light); [ "$KEEP" = 1 ] && bargs+=(--keep)
 bash "$IMG/build.sh" ${bargs[@]+"${bargs[@]}"}
 log "ISO written to $OUT"
