@@ -118,6 +118,8 @@ done < "$K/config/taoci.config"
 log "make bindeb-pkg $KREL ($PKGVER), -j$JOBS"
 rm -f "$W"/*.deb "$W"/*.buildinfo "$W"/*.changes
 export KBUILD_BUILD_USER=taoci KBUILD_BUILD_HOST=taocilinux.org KDEB_COMPRESS=xz
+# The debug symbols are about 7 GB and are never published. Packing them took longer than the rest of the packaging.
+export DEB_BUILD_PROFILES=pkg.linux-taoci.nokerneldbg
 make -s -j"$JOBS" bindeb-pkg KDEB_PKGVERSION="$PKGVER" KDEB_SOURCENAME=linux-taoci \
   DPKG_FLAGS=-d > "$W/build.log" 2>&1 || { tail -n 80 "$W/build.log" >&2; echo "kernel build failed (full log: $W/build.log)" >&2; exit 1; }
 IMG_DEB="$W/linux-image-${KREL}_${PKGVER}_amd64.deb"
