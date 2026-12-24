@@ -42,15 +42,27 @@ def index(suite):
     return found
 
 
-def packages():
-    """(name, version, file that sets it, directory with its content)"""
-    for f in git("ls-files", "*DEBIAN/control", "packages/*/build-deb.sh").splitlines():
-        text = open(f, encoding="utf-8").read()
-        name = re.search(r"^Package: (\S+)", text, re.M)[1]
-        version = re.search(r"^Version: (\S+)", text, re.M)[1]
-        if tag := re.search(r":-v?([0-9.]+)\}", text):  # ${TAG#v}-1taoci2, with TAG's default
-            version = version.replace("${TAG#v}", tag[1])
-        yield name, version, f, os.path.dirname(f).removesuffix("/DEBIAN")
+def field(text, name):
+    value = re.search(rf"^{name}: (\S+)", text, re.M)[1]
+    tag = re.search(r":-v?([0-9.]+)\}", text)  # ${TAG#v}-1taoci2, with TAG's default
+    return value.replace("${TAG#v}", tag[1]) if tag else value
+
+
+def history(f):
+    """[(commit, time, version)] of the merges that set the version in f, newest first."""
+    for line in git("log", "--first-parent", "--format=%H %ct", "-G^Version:", "--", f).splitlines():
+        commit, at = line.split()
+        yield commit, int(at), field(git("show", f"{commit}:{f}"), "Version")
+
+
+def ahead(changes, published):
+    """Days since git first had a version newer than the published one, 0 when it has none."""
+    start = time.time()
+    for _, at, version in changes:
+        if published and not newer(version, published):
+            break
+        start = at
+    return (time.time() - start) / DAY
 
 
 if git("rev-parse", "--is-shallow-repository") == "true":
@@ -71,19 +83,19 @@ def bad(text):
     print(("::error::" if os.environ.get("GITHUB_ACTIONS") else "") + text)
 
 
-for name, version, f, tree in sorted(packages()):
-    # The merge that brought the version to this branch, the date that counts for publishing it.
-    since, at = git("log", "--first-parent", "-1", "--format=%H %ct", "-G^Version:", "--", f).split()
-    age = time.time() - int(at)
-    where = {"/apt": (apt.get(name), DAY), "current": (release.get(name), 2 * DAY)}
-    if where["current"][0] is None or newer(version, where["current"][0]):
+for f in git("ls-files", "*DEBIAN/control", "packages/*/build-deb.sh").splitlines():
+    name = field(open(f, encoding="utf-8").read(), "Package")
+    changes = list(history(f))
+    commit, _, version = changes[0]
+    current = release.get(name)
+    if current is None or newer(version, current):
         frozen = frozen if frozen is not None else index("taoci/dists/current")  # large, so only when needed
-        if name in frozen and (where["current"][0] is None or newer(frozen[name], where["current"][0])):
-            where["current"] = (frozen[name], 2 * DAY)
-    print(f"{name} {version}: " + ", ".join(f"{k} {v or 'nothing'}" for k, (v, _) in where.items()))
-    for k, (v, grace) in where.items():
-        if (v is None or newer(version, v)) and age > grace:
-            bad(f"{name} {version} is in git for {age / DAY:.1f} days, {k} still has {v or 'no such package'}")
-    if git("diff", "--name-only", since, "HEAD", "--", tree):
-        bad(f"{name} changed after {version} was set in {since[:7]}, it needs a new version")
+        if name in frozen and (current is None or newer(frozen[name], current)):
+            current = frozen[name]
+    print(f"{name} {version}: /apt {apt.get(name, 'nothing')}, current {current or 'nothing'}")
+    for where, published, grace in (("/apt", apt.get(name), 1), ("current", current, 2)):
+        if (days := ahead(changes, published)) > grace:
+            bad(f"{name} {version}: {where} has {published or 'no such package'}, behind git for {days:.0f} days")
+    if git("diff", "--name-only", commit, "HEAD", "--", os.path.dirname(f).removesuffix("/DEBIAN")):
+        bad(f"{name} changed after {version} was set in {commit[:7]}, it needs a new version")
 sys.exit(failed)
