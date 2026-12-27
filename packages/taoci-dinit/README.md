@@ -61,7 +61,7 @@ Other limits:
 
 ## Building and testing
 
-`./build-deb.sh out-dinit` builds both packages in Docker. The tests need Docker, the boot tests also KVM and a Taoci ISO:
+`./build-deb.sh out-dinit` builds both packages in Docker, `TAOCI_ARCH` picks the architecture. They reach the archive as package set `init`: put the packages of both architectures and one `SHA256SUMS` in a directory on the build host and run `packages/stage-set.sh init DIR`. A changed package needs a new version. The tests need Docker, the boot tests also KVM and a Taoci ISO:
 
 ```bash
 make check                                   # translator

@@ -16,13 +16,19 @@ if [ "${1:-}" != --in-container ]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends git ca-certificates g++ make m4 libcap-dev libpam0g-dev python3 >/dev/null
+apt-get install -y -qq --no-install-recommends git ca-certificates dpkg-dev g++ make m4 libcap-dev libpam0g-dev python3 >/dev/null
 ARCH="$(dpkg --print-architecture)"
 rm -f /out/*.deb /out/SHA256SUMS
 
 git clone -q --depth 1 --branch "$DINIT_TAG" https://github.com/davmac314/dinit.git /src/dinit
 [ "$(git -C /src/dinit rev-parse HEAD)" = "$DINIT_COMMIT" ] || { echo "$DINIT_TAG is not $DINIT_COMMIT any more" >&2; exit 1; }
 cd /src/dinit
+# libraries with the versions these binaries need: without them an older system would install an init that cannot start
+libs() {   # ROOT FILE...
+  local root=$1; shift
+  mkdir -p /tmp/libs/debian; : > /tmp/libs/debian/control
+  (cd /tmp/libs && dpkg-shlibdeps -O "${@/#/$root/}" 2>/dev/null) | sed -n 's/^shlibs:Depends=//p' | grep .
+}
 # systemd-sysv owns shutdown, reboot, poweroff and halt, so dinit's get a prefix
 CXXFLAGS="-std=c++11 -Wall -O2 -g -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE" LDFLAGS="-pie -Wl,-z,relro,-z,now" \
   ./configure --quiet --platform=Linux --prefix=/usr --shutdown-prefix=dinit- --syscontrolsocket=/run/dinitctl
@@ -33,6 +39,7 @@ make -s install DESTDIR="$D" >/dev/null
 find "$D/usr/share/man" -type f -name '*.[0-9]' -exec gzip -9n {} +
 install -Dm644 LICENSE "$D/usr/share/doc/dinit/copyright"
 mkdir -p "$D/DEBIAN"
+DEPS="$(libs "$D" usr/bin/dinit usr/bin/dinitctl)"
 cat > "$D/DEBIAN/control" <<CTL
 Package: dinit
 Version: $DINIT_VERSION
@@ -40,7 +47,7 @@ Architecture: $ARCH
 Section: admin
 Priority: optional
 Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
-Depends: libc6, libstdc++6, libgcc-s1, libcap2
+Depends: $DEPS
 Homepage: https://davmac.org/projects/dinit/
 Description: service manager and init system with dependencies
  Starts, supervises and stops services in the order of their dependencies,
@@ -54,7 +61,8 @@ D=/deb/taoci-dinit
 CFLAGS="-O2 -g -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE" LDFLAGS="-pie -Wl,-z,relro,-z,now" make -s install DESTDIR="$D"
 strip "$D/usr/lib/taoci-dinit/unit-exec" "$D/usr/bin/systemctl"
 mkdir -p "$D/DEBIAN"
-sed "s/@VERSION@/$VERSION/; s/@ARCH@/$ARCH/" debian/control.in > "$D/DEBIAN/control"
+DEPS="$(libs "$D" usr/lib/taoci-dinit/unit-exec usr/bin/systemctl)"
+sed "s/@VERSION@/$VERSION/; s/@ARCH@/$ARCH/; s/@LIBS@/$DEPS/" debian/control.in > "$D/DEBIAN/control"
 install -m755 debian/preinst debian/postinst debian/prerm debian/postrm "$D/DEBIAN/"
 install -m644 debian/triggers debian/conffiles "$D/DEBIAN/"
 chmod -R go-w "$D"

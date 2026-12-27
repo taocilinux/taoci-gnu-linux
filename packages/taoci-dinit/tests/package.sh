@@ -20,6 +20,8 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; tail -15 /tmp/
 ours() { [ "$(readlink -f /mnt/usr/sbin/init)" != "" ] && [ "$(chroot /mnt readlink -f /sbin/init)" = /usr/lib/taoci-dinit/init ] && [ -x /mnt/usr/bin/systemctl.systemd ]; }
 theirs() { [ "$(chroot /mnt readlink -f /sbin/init)" = /usr/lib/systemd/systemd ] && ! ls /mnt/usr/bin/systemctl.systemd /mnt/usr/sbin/init.systemd >/dev/null 2>&1; }
 sums() { md5sum /mnt/usr/bin/systemctl /mnt/usr/lib/systemd/systemd; readlink /mnt/usr/sbin/init; ls /mnt/etc/systemd/system; }
+# an image that ships the packages has to be systemd's again without them
+[ -e /mnt/usr/lib/taoci-dinit ] && check "removal from the image" 'in_ "dpkg -P taoci-dinit dinit" && theirs'
 before=$(sums)
 check "install" 'in_ "apt-get update -qq; apt-get install -y --no-install-recommends /debs/dinit_*.deb /debs/taoci-dinit_*.deb" && ours'
 check "a chroot still gets the real systemctl" 'in_ "systemctl disable cron && systemctl enable cron && ls -l /etc/systemd/system/multi-user.target.wants/cron.service"'
