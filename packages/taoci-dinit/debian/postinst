@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+case "$1" in
+configure)
+    # a unit that will not run is better known now than at the next boot
+    unit2dinit --check --level refused || echo "taoci-dinit: the units above will not start under dinit" >&2
+    if [ -e /boot/grub/grub.cfg ] && command -v update-grub >/dev/null; then
+        update-grub || echo "taoci-dinit: update-grub failed, the menu has no systemd entry yet" >&2
+    fi
+    if [ -e /run/taoci-dinit/active ]; then systemctl daemon-reload || true; fi
+    [ -n "$2" ] || [ -e /run/taoci-dinit/active ] || echo "taoci-dinit: dinit takes over at the next boot. To go back, choose 'Taoci with systemd' in the boot menu, or remove this package."
+    ;;
+triggered)
+    if [ -e /run/taoci-dinit/active ]; then systemctl daemon-reload || true; fi
+    ;;
+esac

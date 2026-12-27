@@ -1,0 +1,13 @@
+#!/bin/sh
+# One more entry for the newest kernel that starts systemd instead of dinit, the way back if dinit does not boot.
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+[ -x /usr/lib/taoci-dinit/init ] && [ -x /etc/grub.d/10_linux ] || exit 0
+# 10_linux knows about LUKS, Btrfs subvolumes and Secure Boot, so its first entry is taken and one word added
+/etc/grub.d/10_linux 2>/dev/null | awk '
+    /^menuentry / && !n { n = 1; on = 1
+        sub(/menuentry \x27[^\x27]*\x27/, "menuentry \x27Taoci with systemd\x27")
+        gsub(/gnulinux-simple-/, "taoci-systemd-") }
+    on && /^[ \t]*linux/ { $0 = $0 " taoci.init=systemd" }
+    on { print }
+    on && /^}/ { exit }'

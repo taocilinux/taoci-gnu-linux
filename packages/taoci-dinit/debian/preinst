@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    dpkg-divert --package taoci-dinit --rename --divert /usr/sbin/init.systemd --add /usr/sbin/init
+    dpkg-divert --package taoci-dinit --rename --divert /usr/bin/systemctl.systemd --add /usr/bin/systemctl
+fi

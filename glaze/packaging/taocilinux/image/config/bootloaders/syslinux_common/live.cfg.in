@@ -11,6 +11,12 @@ label live-safe-@FLAVOUR@
 	initrd @INITRD@
 	append @APPEND_LIVE@ nomodeset taoci.session=sway
 
+label live-systemd-@FLAVOUR@
+	menu label Live, s^ystemd instead of dinit (@FLAVOUR@)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ taoci.init=systemd
+
 label live-toram-@FLAVOUR@
 	menu label Live to ^RAM (needs about 4 GB RAM, @FLAVOUR@)
 	linux @LINUX@

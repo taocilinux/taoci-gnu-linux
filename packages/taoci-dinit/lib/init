@@ -1,0 +1,81 @@
+#!/bin/sh
+# First program of the system. Prepares what systemd's own PID 1 would have prepared, translates the units and hands
+# over to dinit. 'taoci.init=systemd' on the kernel command line starts systemd instead.
+export PATH=/usr/sbin:/usr/bin
+SYSTEMD=/usr/lib/systemd/systemd
+LIB=/usr/lib/taoci-dinit
+R=/run/taoci-dinit
+
+[ $$ = 1 ] || { echo "init: not PID 1, use systemctl" >&2; exit 1; }
+[ -e /proc/cmdline ] || mount -t proc -o nosuid,nodev,noexec proc /proc
+read -r cmdline </proc/cmdline
+target=default.target quiet=
+for w in $cmdline; do
+    case $w in
+        taoci.init=systemd) exec $SYSTEMD "$@" ;;
+        systemd.unit=*) target=${w#*=} ;;
+        single|s|S|1|rescue) target=rescue.target ;;
+        emergency|-b) target=emergency.target ;;
+        3) target=multi-user.target ;;
+        5) target=graphical.target ;;
+        quiet) quiet=1 ;;
+        systemd.setenv=*=*) export "${w#systemd.setenv=}" ;;
+    esac
+done
+say() { echo "<5>taoci-dinit: $*" >/dev/kmsg 2>/dev/null || echo "$*"; }
+for f in /usr/bin/dinit $LIB/unit-exec /usr/bin/python3; do
+    [ -x $f ] && continue
+    say "$f is missing, starting systemd"
+    exec $SYSTEMD "$@"
+done
+is_mounted() { grep -q "^[^ ]* $1 " /proc/self/mounts; }
+api() {     # api DIR TYPE OPTIONS
+    is_mounted "$1" && return
+    [ -d "$1" ] || mkdir -p "$1" 2>/dev/null || return
+    mount -t "$2" -o "$3" "$2" "$1" 2>/dev/null
+}
+api /sys sysfs nosuid,nodev,noexec
+api /dev devtmpfs nosuid,strictatime,mode=0755
+api /sys/kernel/security securityfs nosuid,nodev,noexec
+api /dev/shm tmpfs nosuid,nodev,strictatime,mode=1777
+api /dev/pts devpts nosuid,noexec,strictatime,mode=0620,gid=5,ptmxmode=0666
+api /run tmpfs nosuid,nodev,strictatime,mode=0755,size=20%,nr_inodes=800k
+api /sys/fs/cgroup cgroup2 nosuid,nodev,noexec,nsdelegate,memory_recursiveprot
+api /sys/fs/pstore pstore nosuid,nodev,noexec
+[ -d /sys/firmware/efi/efivars ] && api /sys/firmware/efi/efivars efivarfs nosuid,nodev,noexec
+api /sys/fs/bpf bpf nosuid,nodev,noexec,mode=0700
+mount --make-rshared /
+
+umask 022
+mkdir -p $R/state /run/systemd/system /run/systemd/ask-password /run/systemd/inaccessible /run/systemd/sessions \
+    /run/systemd/seats /run/systemd/users /run/systemd/machines /run/systemd/shutdown /run/systemd/generator \
+    /run/systemd/generator.early /run/systemd/generator.late /run/lock /run/log /run/user
+chmod 1777 /run/lock
+: >$R/active        # systemctl and the maintainer scripts look at this to know who runs the system
+echo "$target" >$R/target
+
+ip link set lo up 2>/dev/null
+[ -s /etc/hostname ] && { read -r h </etc/hostname; case $h in ''|'#'*) ;; *) echo "$h" >/proc/sys/kernel/hostname ;; esac; }
+# an empty machine-id gets a transient one, systemd-machine-id-commit.service writes it down later
+[ -s /etc/machine-id ] || systemd-machine-id-setup >/dev/null 2>&1
+
+for f in /etc/locale.conf /etc/default/locale; do
+    [ -r $f ] || continue
+    while IFS='=' read -r k v; do
+        case $k in LANG|LANGUAGE|LC_*) v=${v#\"}; export "$k=${v%\"}" ;; esac
+    done <$f
+    break
+done
+
+mkdir -p /sys/fs/cgroup/init.scope && echo 1 >/sys/fs/cgroup/init.scope/cgroup.procs
+for c in cpu memory pids io; do echo +$c >/sys/fs/cgroup/cgroup.subtree_control; done 2>/dev/null
+
+$LIB/generate boot "$target"
+status=$?
+if [ $status != 0 ]; then
+    say "translating the units failed with status $status, handing over to systemd"
+    rm -rf $R
+    exec $SYSTEMD "$@"
+fi
+say "starting dinit"
+exec /usr/bin/dinit ${quiet:+--quiet} --system -d /etc/dinit.d -d $R/services -d /usr/lib/dinit.d boot

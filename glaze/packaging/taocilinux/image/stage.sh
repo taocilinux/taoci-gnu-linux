@@ -31,6 +31,15 @@ if [ -n "${TAOCI_KERNEL_DEBS:-}" ]; then
   echo "WARNING: a local kernel build is not signed with the Taoci MOK (taoci-apt CI signs published builds)." >&2
   echo "WARNING: with Secure Boot on, this image boots only its stock kernel entry. Test builds only." >&2
 fi
+# dinit: local builds (packages/taoci-dinit/build-deb.sh output) when TAOCI_DINIT_DEBS is set, else the Taoci archive
+if [ -n "${TAOCI_DINIT_DEBS:-}" ]; then
+  mkdir -p "$HERE/config/packages.chroot"
+  for p in dinit taoci-dinit; do
+    ls "$TAOCI_DINIT_DEBS/${p}"_*.deb >/dev/null || { echo "no $p deb in $TAOCI_DINIT_DEBS" >&2; exit 1; }
+    cp "$TAOCI_DINIT_DEBS/${p}"_*.deb "$HERE/config/packages.chroot/"
+  done
+  echo "== dinit from $TAOCI_DINIT_DEBS"
+fi
 # Secure Boot: the Taoci MOK certificate, for the installer (mokutil --import) and on the ISO (/EFI/taoci)
 MOK="$HERE/../../../../kernel/mok/taoci-mok.der"
 # (taoci-base ships the same certificate as /usr/share/taoci/taoci-mok.der; check-branding.sh compares them)

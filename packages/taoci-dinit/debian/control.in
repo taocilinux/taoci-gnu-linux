@@ -1,0 +1,15 @@
+Package: taoci-dinit
+Version: @VERSION@
+Architecture: @ARCH@
+Section: admin
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Depends: dinit (>= 0.23), systemd (>= 257), systemd-sysv, python3 (>= 3.11), python3-jeepney, udev, iproute2, util-linux, libpam0g, libc6
+Enhances: systemd
+Description: dinit as the init system, running systemd's unit files
+ Starts dinit as PID 1 and translates the systemd units on the system into
+ dinit services at every boot, so packages keep working without service
+ files of their own. unit2dinit reports what a unit asks for that dinit
+ cannot give it. systemd stays installed for its libraries, udev, logind,
+ the journal and the user manager, and a boot menu entry starts it as the
+ init system again.
