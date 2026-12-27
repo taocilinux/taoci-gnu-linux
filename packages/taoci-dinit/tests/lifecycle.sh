@@ -27,6 +27,44 @@ Environment=A=one "B=two words"
 EnvironmentFile=-/nowhere
 ExecStart=/bin/sh -c 'echo "\$0|\$1|\$2" >$T/simple; exec sleep 1000' \$A \${B} \$B
 X
+unit store.service <<X
+[Service]
+Type=notify
+FileDescriptorStoreMax=4
+ExecStart=/usr/bin/python3 $T/store.py
+X
+cat >$T/store.py <<'P'
+import os, socket, time
+names = os.environ.get("LISTEN_FDNAMES", "")
+n = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+n.connect(os.environ["NOTIFY_SOCKET"])
+if names:
+    text = f"got {names} {os.read(3, 9).decode()} {'nonblocking' if not os.get_blocking(3) else 'blocking'}"
+else:
+    r, w = os.pipe()
+    os.set_blocking(r, False)
+    os.write(w, b"content")
+    a, b = socket.socketpair()
+    b.close()
+    socket.send_fds(n, [b"FDSTORE=1\nFDNAME=closed"], [a.fileno()])
+    for _ in range(2):      # journald sends its streams again and again, only one may be kept
+        socket.send_fds(n, [b"FDSTORE=1\nFDNAME=mine"], [r])
+    text = "stored"
+n.send(f"READY=1\nSTATUS={text}".encode())
+time.sleep(1000)
+P
+unit once.service <<X
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo run >>$T/once'
+X
+unit needsonce.service <<X
+[Unit]
+Requires=once.service
+After=once.service
+[Service]
+ExecStart=/bin/sleep 1000
+X
 unit fail.service <<X
 [Unit]
 OnFailure=rescueme.service
@@ -254,6 +292,9 @@ systemctl start bind; ok "BindsTo starts" "$(is bind)" active
 systemctl stop simple; ok "stop" "$(is simple)" inactive; ok "process is gone" "$([ -d /proc/$pid ] && echo there)" ""
 ok "BindsTo stops with it" "$(until_is bind inactive)" inactive
 
+systemctl start store; ok "fd store" "$(get store StatusText)" stored
+systemctl restart store; ok "fd store survives a restart" "$(get store StatusText)" "got mine content nonblocking"; systemctl stop store
+systemctl start needsonce; sleep 0.5; ok "a required oneshot runs once" "$(grep -c run $T/once)" 1; systemctl stop needsonce
 systemctl start fail 2>/dev/null; ok "failure is reported" $? 1; ok "failed state" "$(is fail)" failed
 until_is rescueme active >/dev/null; ok "OnFailure" "$([ -e $T/onfailure ] && echo yes)" yes
 [ -e $T/onfailure ] || { dinitctl --socket-path /run/dinitctl status rescueme; cat /run/taoci-dinit/state/{fail,rescueme}.service; ls -la --time-sync $T 2>/dev/null || ls -la --full-time $T; date; }

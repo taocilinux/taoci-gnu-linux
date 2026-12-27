@@ -135,6 +135,23 @@ class Dependencies(Case):
         self.assertPlan("conflict b.service b")
         self.assertPlan("conflict a.service a", name="b.service")       # works both ways
 
+    def test_conflict_loser_stays_out_of_the_boot(self):
+        """LightDM and plymouth-quit: multi-user.target wants both, only one may start."""
+        self.unit("multi.target", "[Unit]\nWants=dm.service quit.service\n")
+        self.unit("quit.service", "[Service]\nType=oneshot\nExecStart=/bin/q\n")
+        self.unit("dm.service", "[Unit]\nConflicts=quit.service\nAfter=quit.service\nOnFailure=quit.service\n[Service]\nExecStart=/bin/d\n")
+        t = translate_all(self.root, self.root + "/out", "multi.target")
+        with open(self.root + "/out/bootset") as f:
+            boot = f.read().split()
+        self.assertIn("dm.service", boot)
+        self.assertNotIn("quit.service", boot)
+        with open(self.root + "/out/services/multi.target") as f:
+            text = f.read()
+        self.assertIn("waits-for: dm\n", text)
+        self.assertNotIn("waits-for: quit", text)
+        self.assertFalse([p for p in t.nodes["multi.target"].plan if p.startswith(("hold", "pull"))])
+        self.assertIn("onfailure quit", t.nodes["dm.service"].plan)
+
     def test_missing_and_masked(self):
         self.link("etc/systemd/system/m.service", "/dev/null")
         node = self.service("ExecStart=/bin/a", "Wants=nowhere.service m.service\nAfter=nowhere.service m.service")
@@ -234,6 +251,14 @@ class Service(Case):
         node = self.service("SystemCallFilter=@system-service\nDeviceAllow=/dev/null rw\nIPAddressDeny=any\nExecStart=/bin/a")
         self.assertIsNone(node.refused)
         self.assertLessEqual({("hardening", "SystemCallFilter"), ("hardening", "DeviceAllow"), ("hardening", "IPAddressDeny")}, self.levels())
+
+    def test_left_out_settings_are_reported(self):
+        self.service("MountFlags=slave\nSyslogLevel=debug\nPermissionsStartOnly=yes\nExecStart=/bin/a", "RefuseManualStop=yes")
+        self.assertEqual({("degraded", "MountFlags"), ("degraded", "SyslogLevel"), ("degraded", "PermissionsStartOnly"), ("note", "RefuseManualStop")},
+                         self.levels())
+        self.unit("b.socket", "[Socket]\nListenStream=80\nMaxConnections=5\nPassPacketInfo=yes\nService=a.service\n")
+        self.translate("b.socket")
+        self.assertEqual({("degraded", "MaxConnections"), ("degraded", "PassPacketInfo")}, self.levels("b.socket"))
 
     def test_unknown_directive_is_reported(self):
         self.service("ExecStart=/bin/a\nFrobnicate=yes")

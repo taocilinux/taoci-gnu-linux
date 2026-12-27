@@ -73,6 +73,7 @@ class Translator:
         self.root = root.rstrip("/")
         self.out = out
         from .unitfile import SYSTEM_PATH
+        self.dropped = set()    # lost a conflict in the boot transaction
         self.store = store or UnitStore(root, (*extra_path, OVERLAY, *SYSTEM_PATH))
         self.nodes = {}
         self.report = []        # dicts: unit, level, what, why, where
@@ -183,6 +184,7 @@ class Translator:
         why = {
             "refused": "not supported, and leaving it out would change what the service does",
             "hardening": "this protection is not applied", "degraded": "left out", "unknown": "unknown directive, left out",
+            "note": "systemctl does not refuse it",
         }
         off = {"no", "false", "0", "off", ""}
         for s, k, v, where in node.unit.items:
@@ -607,6 +609,11 @@ class Translator:
         watchdog = u.span("Service", "WatchdogSec", 0)
         if watchdog:
             node.add("watchdog", watchdog)
+        store = int(u.last("Service", "FileDescriptorStoreMax", "0") or 0)
+        if store:
+            node.add("fdstore", store)
+            if u.last("Service", "FileDescriptorStorePreserve", "restart") not in ("restart", "no", "false", "0", "off"):
+                node.add("fdkeep", 1)
         if typ == "notify-reload":
             node.add("reloadsig", d.signal_number(u.last("Service", "ReloadSignal", "HUP")))
         if u.flag("Service", "NonBlocking"):
@@ -1004,7 +1011,11 @@ class Translator:
                 if o is None or o.name not in start or name not in start:
                     continue
                 loser = name if o.name in required and name not in required else o.name
-                start.discard(loser)
+                gone = {loser}
+                while gone:         # and with it goes what requires it
+                    start -= gone
+                    self.dropped |= gone
+                    gone = {n for n in start - required if any(s >= REQ and d in self.dropped for d, s in self.nodes[n].edges.items())}
                 self.note(loser, "note", f"Conflicts= with {name if loser != name else o.name}", "not started at boot, as under systemd")
         return start
 
@@ -1073,7 +1084,7 @@ class Translator:
         if node.refused:
             node.add("refuse", node.refused)
         for o in sorted(node.pulls):
-            if self.nodes.get(o) is not None:
+            if self.nodes.get(o) is not None and not self._leaves_out(node, o, WANT, boot):
                 node.add("pull", self.nodes[o].name, dinit_name(self.nodes[o].name))
         for o in sorted(node.conflicts):
             if self.nodes.get(o) is not None:
@@ -1096,8 +1107,12 @@ class Translator:
             node.add("stopafter", o)
         for o, s in sorted(node.edges.items()):
             other = self.nodes.get(o)
-            if s >= WANT and other is not None and other.name not in boot and not other.meta.get("stop_unneeded"):
-                node.add("hold", dinit_name(other.name))
+            if s >= WANT and other is not None and other.name not in boot and not other.meta.get("stop_unneeded") and not self._leaves_out(node, o, s, boot):
+                node.add("hold", other.name, dinit_name(other.name))
+
+    def _leaves_out(self, node, other, strength, boot):
+        """A unit that lost a conflict in the boot transaction must not come back through whoever wants it."""
+        return strength < REQ and node.name in boot and other in self.dropped
 
     def service_text(self, node, boot=()):
         lines = [f"# Written by unit2dinit from {node.unit.path or node.name}. Changes here are lost; edit the unit."]
@@ -1110,7 +1125,7 @@ class Translator:
         lines += ["restart = no", "working-dir = /"]
         words = {HARD: "depends-on", REQ: "depends-ms", WANT: "waits-for", ORDER: "after", WEAK: "after"}
         for o, s in sorted(node.edges.items()):
-            lines.append(f"{words[s]}: {dinit_name(o)}")
+            lines.append(f"{words[ORDER if self._leaves_out(node, o, s, boot) else s]}: {dinit_name(o)}")
         if any(p.startswith(("type notify", "watchdog ")) or (p.startswith("notify ") and p != "notify none") for p in node.plan):
             lines.append(f"depends-ms: {NOTIFY}")
         return "\n".join(lines) + "\n"

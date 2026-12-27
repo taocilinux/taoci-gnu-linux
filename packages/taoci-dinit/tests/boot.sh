@@ -1,6 +1,6 @@
 #!/bin/bash
 # Boot tests: the root file system of a Taoci ISO with the packages installed, in QEMU, with dinit, with systemd
-# from the same disk, and in rescue mode. Needs Docker and KVM.
+# from the same disk, in rescue mode, and with dinit and LightDM as on an installed system. Needs Docker and KVM.
 #   tests/boot.sh ISO|LIVE_DIR DEB_DIR [WORK_DIR]        (LIVE_DIR: the ISO's /live)
 # WORK_DIR keeps the serial logs, the results and a screenshot of each boot (default ./out-boot).
 set -euo pipefail
@@ -42,11 +42,17 @@ chroot /mnt sh -c 'id tester >/dev/null 2>&1 || useradd -m -s /bin/bash -G audio
 mkdir -p /mnt/etc/systemd/system/getty@tty1.service.d
 rm -f /mnt/etc/systemd/system/getty@tty1.service.d/*
 printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin tester --noclear %%I $TERM\n' >/mnt/etc/systemd/system/getty@tty1.service.d/autologin.conf
+# as the installer leaves it, but switched on from the kernel command line
+mkdir -p /mnt/etc/lightdm/lightdm.conf.d
+chroot /mnt sh -c '/usr/lib/taoci/login-screen lightdm; rm -f /etc/systemd/system/display-manager.service' >/dev/null 2>&1
+printf '[Seat:*]\nautologin-user=tester\nautologin-user-timeout=0\nautologin-session=glaze\n' >/mnt/etc/lightdm/lightdm.conf.d/60-taoci-autologin.conf
 # live-config sets up a live session, which this disk is not
 for u in live-config systemd-networkd-wait-online; do ln -sf /dev/null "/mnt/etc/systemd/system/$u.service"; done
 install -m755 /tests/guest-check.sh /mnt/usr/local/sbin/guest-check
 printf '[Unit]\nDescription=Boot test\n[Service]\nExecStart=/usr/local/sbin/guest-check\nStandardOutput=null\n[Install]\nWantedBy=multi-user.target\n' >/mnt/etc/systemd/system/guest-check.service
 mkdir -p /mnt/etc/systemd/system/multi-user.target.wants
+printf '[Service]\nExecStart=/bin/sh -c "while sleep 0.4; do echo tick; done"\n' >/mnt/etc/systemd/system/chatty.service
+ln -sf ../chatty.service /mnt/etc/systemd/system/multi-user.target.wants/
 mkdir -p /mnt/etc/systemd/system/rescue.target.wants
 ln -sf ../guest-check.service /mnt/etc/systemd/system/multi-user.target.wants/
 ln -sf ../guest-check.service /mnt/etc/systemd/system/rescue.target.wants/
@@ -55,7 +61,7 @@ umount /mnt/dev /mnt/proc /mnt
 boot() {    # boot NAME EXTRA_CMDLINE: a boot on a copy of the disk, in the background
     local n=$1
     qemu-img create -q -f qcow2 -b disk.img -F raw "$n.qcow2"
-    timeout 170 qemu-system-x86_64 -enable-kvm -cpu host -m 3072 -smp 4 -kernel vmlinuz -initrd initrd \
+    timeout 170 qemu-system-x86_64 -enable-kvm -cpu host -m 3072 -smp 3 -kernel vmlinuz -initrd initrd \
         -append "root=/dev/vda rw console=tty0 console=ttyS0 taoci.test=1 $2" -drive file="$n.qcow2",if=virtio -nic user,model=virtio \
         -vga none -device virtio-vga -display none -serial file:"$n.log" -serial file:"$n.check" -monitor unix:"$n.mon",server,nowait \
         -smbios type=11,value=io.systemd.credential.binary:systemd.extra-unit.from-smbios.service="$(printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=true\n' | base64 -w0)" \
@@ -69,13 +75,13 @@ shoot() {
     sleep 1; [ -s "$1.ppm" ] && pnmtopng "$1.ppm" >"$1.png" 2>/dev/null; rm -f "$1.ppm"
 }
 echo "== boot"; rm -f ./*.log.old ./*.qcow2
-for n in ${ONLY:-dinit systemd rescue}; do
-    rm -f "$n.log" "$n.check" "$n.mon"; case $n in systemd) extra=taoci.init=systemd ;; rescue) extra=single ;; *) extra= ;; esac
+for n in ${ONLY:-dinit systemd rescue lightdm}; do
+    rm -f "$n.log" "$n.check" "$n.mon"; case $n in systemd) extra=taoci.init=systemd ;; rescue) extra=single ;; lightdm) extra="systemd.mask=getty@tty1.service systemd.wants=lightdm.service" ;; *) extra= ;; esac
     boot "$n" "$extra" & shoot "$n" &
 done
 wait
 bad=0
-for n in ${ONLY:-dinit systemd rescue}; do
+for n in ${ONLY:-dinit systemd rescue lightdm}; do
     echo "== $n"; tr -d '\r' <"$n.check" | sed -n 's/^CHECK //p' | tee "$n.txt"
     tr -d '\r' <"$n.log" | grep -q 'reboot: \(Power down\|Restarting system\)' && echo "ok   machine powered off" || { echo "FAIL machine powered off"; bad=1; }
     ! grep -q '^FAIL' "$n.txt" || bad=1

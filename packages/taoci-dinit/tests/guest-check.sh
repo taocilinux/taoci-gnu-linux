@@ -27,7 +27,8 @@ wait_for 120 '[ "$(systemctl is-system-running)" != starting ]'
 note "boot finished after" "$(cut -d' ' -f1 /proc/uptime) s"
 ok "system state" "$(systemctl is-system-running)" running
 systemctl list-units --failed --no-legend --plain | while read -r u _; do echo "CHECK note failed unit: $u"; journalctl -q -b --no-pager -n 8 -u "$u" | sed 's/^/CHECK note   /'; done
-for u in dbus systemd-logind systemd-journald systemd-udevd NetworkManager polkit cups.socket cron rsyslog systemd-timesyncd getty@tty1; do
+login=getty@tty1; grep -q lightdm /proc/cmdline && login=lightdm
+for u in dbus systemd-logind systemd-journald systemd-udevd NetworkManager polkit cups.socket cron rsyslog systemd-timesyncd $login; do
     case $u in polkit) systemctl start polkit ;; esac
     ok "$u" "$(systemctl is-active $u)" active
 done
@@ -41,6 +42,7 @@ wait_for 40 'nmcli -t -f STATE general | grep -q ^connected'
 ok "network" "$(nmcli -t -f STATE general | head -1)" connected
 wait_for 60 'loginctl list-sessions --no-legend | grep -q tester'
 sid=$(loginctl list-sessions --no-legend | awk '$3 == "tester" && !/manager/ { print $1; exit }')
+wait_for 20 '[ "$(loginctl show-session "$sid" -p State --value)" = active ]'
 ok "autologin session on seat0" "$(loginctl show-session "$sid" -p Seat --value)" seat0
 ok "session is active" "$(loginctl show-session "$sid" -p State --value)" active
 uid=$(id -u tester)
@@ -62,7 +64,10 @@ ok "user may not stop units" "$(as systemctl --no-ask-password stop cron 2>/dev/
 ok "zram swap" "$(yes 'grep -q zram0 /proc/swaps')" yes
 ok "timers are planned" "$(yes 'systemctl list-timers --no-legend | grep -q fstrim')" yes
 ok "restart a service" "$(systemctl restart cron && systemctl is-active cron)" active
+sleep 1; restarted=$(date +%s.%N)
 ok "journald survives a restart" "$(systemctl restart systemd-journald && logger -t guest hello && sleep 1 && yes 'journalctl -q -b -t guest | grep hello')" yes
+sleep 1.5
+ok "a service from before the restart still logs" "$(yes '[ "$(journalctl -q -b -u chatty -S "@$restarted" | wc -l)" -ge 2 ]')" yes
 ok "restarted service still logs" "$(yes 'systemctl restart cron; sleep 1; journalctl -q -b -u cron -n 3 | grep .')" yes
 systemctl stop cups.path cups.service 2>/dev/null; systemctl start cups.socket
 python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("/run/cups/cups.sock")'
@@ -75,8 +80,13 @@ before=$(cat /sys/power/suspend_stats/success)
 rtcwake -m no -s 6 >/dev/null 2>&1
 systemctl suspend; wait_for 40 '[ "$(cat /sys/power/suspend_stats/success)" -gt "$before" ]'
 ok "suspend and wake up" "$(cat /sys/power/suspend_stats/success)" "$((before + 1))"
+sleep 2
+ok "slept once" "$(($(cat /sys/power/suspend_stats/success) - before))" 1
+ok "sleep service" "$(systemctl is-failed systemd-suspend.service)" inactive
 ok "session after waking up" "$(loginctl show-session "$sid" -p State --value)" active
+ok "the manager never restarted" "$(systemctl show -p NRestarts --value taoci-managerd 2>/dev/null)" 0
 echo "== log"; dmesg | grep -i 'taoci-dinit\|unit-exec'; [ "$init" = dinit ] && journalctl -q -b --no-pager -o short-monotonic -t dinit
+journalctl -q -b --no-pager -o cat -u taoci-managerd | tail -30
 journalctl -q -b --no-pager -p err | tail -30
 echo "CHECK note shutting down at: $(cut -d' ' -f1 /proc/uptime) s"
 systemctl poweroff

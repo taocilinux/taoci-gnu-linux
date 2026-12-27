@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <glob.h>
 #include <grp.h>
+#include <linux/kcmp.h>
 #include <linux/capability.h>
 #include <linux/netlink.h>
 #include <limits.h>
@@ -57,7 +58,8 @@
 #define CG "/sys/fs/cgroup"
 #define DINITCTL "/usr/bin/dinitctl"
 #define INF UINT64_MAX
-#define MAXFD 64
+#define MAXFD 64           // sockets of one unit
+#define MAXSTORE 4352      // those and its fd store, journald keeps one for each service that logs
 typedef uint64_t usec;
 
 // ---------------------------------------------------------------- small helpers
@@ -168,7 +170,7 @@ static struct {
     list pull, conflict, requisite, onfailure, onsuccess, stopafter, hold, ok, norestart, forcerestart, sockets, listen, sockopt, sockbuf, symlink;
     usec tstart, tstop, tabort, runtimemax, restartsec, watchdog, burst_interval;
     int remain, burst, reloadsig, killsig, finalsig, watchdogsig, restartsig, sendhup, sendkill, umask, nice, oom, ioclass, ioprio;
-    int sched, schedprio, schedreset, ttyreset, ttyvhangup, ttyvtdis, sigpipe, preserve, nnp, ptmp, pdev, pnet, pmnt, ptun, mdwe, pcg, nonblock;
+    int fdstore, fdkeep, sched, schedprio, schedreset, ttyreset, ttyvhangup, ttyvtdis, sigpipe, preserve, nnp, ptmp, pdev, pnet, pmnt, ptun, mdwe, pcg, nonblock;
     int accept, mode, dirmode, backlog, secbits;
     bool has_nice, has_oom, has_io, has_sched, has_bound, has_umask;
     uint64_t capbound, capambient;
@@ -254,7 +256,7 @@ static bool load_plan(const char *name, const char *inst) {
         INT("restartsig", restartsig) INT("sendhup", sendhup) INT("sendkill", sendkill) INT("ttyreset", ttyreset) INT("ttyvhangup", ttyvhangup)
         INT("ttyvtdisallocate", ttyvtdis) INT("sigpipe", sigpipe) INT("nnp", nnp) INT("privatetmp", ptmp) INT("privatedevices", pdev)
         INT("privatenetwork", pnet) INT("privatemounts", pmnt) INT("protecttunables", ptun) INT("mdwe", mdwe) INT("protectcgroups", pcg)
-        INT("nonblock", nonblock) INT("accept", accept) INT("backlog", backlog) INT("securebits", secbits)
+        INT("fdstore", fdstore) INT("fdkeep", fdkeep) INT("nonblock", nonblock) INT("accept", accept) INT("backlog", backlog) INT("securebits", secbits)
         OCT("mode", mode) OCT("dirmode", dirmode)
         SPAN("tstart", tstart) SPAN("tstop", tstop) SPAN("tabort", tabort) SPAN("runtimemax", runtimemax) SPAN("restartsec", restartsec)
         SPAN("watchdog", watchdog)
@@ -881,8 +883,9 @@ static bool user_env(void) {
 
 // ---------------------------------------------------------------- running a command
 
-static int sock_fds[MAXFD], nsock;       // from socket units, then the service's own fd store
-static char *sock_names[MAXFD];
+static int sock_fds[MAXSTORE], nsock;       // from socket units, then the service's own fd store
+static char *sock_names[MAXSTORE];
+static struct rlimit files_before;        // our own limit is raised for the fd store
 static int conn_fd = -1;                 // Accept=yes connection
 static int notify_fd = -1;
 static char notify_path[108];
@@ -1226,21 +1229,24 @@ static void exec_child(command *c, int errfd, bool main_cmd) {
         if (chdir(w) < 0) { if (!opt) FAIL(200, "WorkingDirectory=%s: %m", w); if (chdir("/") < 0) {} }
     } else if (chdir("/") < 0) {}
     // file descriptors: 0 1 2, then the sockets from 3 on
-    int high = 700;
+    int high = nsock + 16 > 700 ? nsock + 16 : 700;
     in = fcntl(in, F_DUPFD, high); out = fcntl(out, F_DUPFD, high); err = fcntl(err, F_DUPFD, high);
     errfd = fcntl(errfd, F_DUPFD_CLOEXEC, high);
-    int pass[MAXFD + 1], n = 0;
+    static int pass[MAXSTORE + 1];
+    int n = 0;
     if (conn_fd >= 0) { if (strcmp(P.in, "socket")) pass[n++] = fcntl(conn_fd, F_DUPFD, high); }
     else if (main_cmd) for (int i = 0; i < nsock; i++) pass[n++] = fcntl(sock_fds[i], F_DUPFD, high);
     dup2(in, 0); dup2(out, 1); dup2(err, 2);
     if (n) {
-        char names[4096] = "", b[32];
+        size_t len = 1, at = 0;
+        for (int i = 0; i < nsock; i++) len += strlen(sock_names[i]) + 1;
+        char *names = must(calloc(1, len + sizeof "connection")), b[32];
         for (int i = 0; i < n; i++) {
             dup2(pass[i], 3 + i);
-            int fl = fcntl(3 + i, F_GETFL);
-            fcntl(3 + i, F_SETFL, P.nonblock ? fl | O_NONBLOCK : fl & ~O_NONBLOCK);
-            if (i) strncat(names, ":", sizeof names - strlen(names) - 1);
-            strncat(names, conn_fd >= 0 ? "connection" : sock_names[i], sizeof names - strlen(names) - 1);
+            const char *name = conn_fd >= 0 ? "connection" : sock_names[i];
+            int fl = fcntl(3 + i, F_GETFL);         // stored ones stay as the service left them
+            if (*name != '\2') fcntl(3 + i, F_SETFL, P.nonblock ? fl | O_NONBLOCK : fl & ~O_NONBLOCK);
+            at += sprintf(names + at, "%s%s", i ? ":" : "", name + (*name == '\2'));
         }
         snprintf(b, sizeof b, "%d", n); set_env2("LISTEN_FDS", b);
         snprintf(b, sizeof b, "%d", getpid()); set_env2("LISTEN_PID", b);
@@ -1248,6 +1254,9 @@ static void exec_child(command *c, int errfd, bool main_cmd) {
     }
     close_range(3 + n, errfd - 1, 0);
     close_range(errfd + 1, ~0u, 0);
+    bool limited = false;
+    for (int i = 0; i < P.limit.n; i++) limited |= !strncmp(P.limit.v[i], "nofile ", 7);
+    if (files_before.rlim_max && !limited) setrlimit(RLIMIT_NOFILE, &files_before);
     if (P.watchdog && main_cmd) { char b[32]; snprintf(b, sizeof b, "%llu", (unsigned long long)P.watchdog); set_env2("WATCHDOG_USEC", b); snprintf(b, sizeof b, "%d", getpid()); set_env2("WATCHDOG_PID", b); }
     char *path = argv.v[0], **av = argv.v;
     if (strchr(c->flags, '@')) av++;
@@ -1314,13 +1323,103 @@ static bool in_unit(pid_t pid) {
     return r;
 }
 
+static int nstored(void) {
+    int n = 0;
+    for (int i = 0; i < nsock; i++) n += sock_names[i][0] == '\2';
+    return n;
+}
+
+static void forget_stored(int i) {
+    close(sock_fds[i]);
+    free(sock_names[i]);
+    memmove(&sock_fds[i], &sock_fds[i + 1], (nsock - i - 1) * sizeof *sock_fds);
+    memmove(&sock_names[i], &sock_names[i + 1], (nsock - i - 1) * sizeof *sock_names);
+    nsock--;
+}
+
+// As systemd does it: what the other end has closed goes, and the same file is kept once however often it is sent.
+static void store_fd(int fd, const char *name) {
+    for (int i = nsock; i-- > 0;) {
+        if (sock_names[i][0] != '\2') continue;
+        struct pollfd p = {sock_fds[i], 0, 0};
+        if (poll(&p, 1, 0) > 0 && p.revents & (POLLHUP | POLLERR)) { forget_stored(i); continue; }
+        if (syscall(SYS_kcmp, getpid(), getpid(), KCMP_FILE, fd, sock_fds[i]) == 0) { close(fd); return; }
+    }
+    if (nstored() >= P.fdstore || nsock >= MAXSTORE) { close(fd); return; }
+    sock_fds[nsock] = fd;
+    sock_names[nsock++] = fmtstr("\2%s", name);
+}
+
+static bool send_fd(int s, const char *text, int fd) {
+    char ctl[CMSG_SPACE(sizeof(int))] = {0};
+    struct iovec io = {(char *)text, strlen(text)};
+    struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1};
+    if (fd >= 0) {
+        m.msg_control = ctl; m.msg_controllen = sizeof ctl;
+        struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+        c->cmsg_level = SOL_SOCKET; c->cmsg_type = SCM_RIGHTS; c->cmsg_len = CMSG_LEN(sizeof fd);
+        memcpy(CMSG_DATA(c), &fd, sizeof fd);
+    }
+    return sendmsg(s, &m, MSG_NOSIGNAL) > 0;
+}
+
+static ssize_t recv_fd(int s, char *text, size_t size, int *fd) {
+    char ctl[CMSG_SPACE(sizeof(int))];
+    struct iovec io = {text, size - 1};
+    struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = ctl, .msg_controllen = sizeof ctl};
+    *fd = -1;
+    ssize_t n = recvmsg(s, &m, MSG_CMSG_CLOEXEC);
+    text[n > 0 ? n : 0] = 0;
+    struct cmsghdr *c = n > 0 ? CMSG_FIRSTHDR(&m) : NULL;
+    if (c && c->cmsg_type == SCM_RIGHTS) memcpy(fd, CMSG_DATA(c), sizeof *fd);
+    return n;
+}
+
+// The fd store has to survive 'systemctl restart', which ends this process: 'unit-exec notify' keeps it meanwhile.
+static int stash(const char *verb) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = RUN "/stash"};
+    struct timeval limit = {5, 0};
+    int s = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+    char *head = fmtstr("%s %s", verb, unit);
+    if (connect(s, (void *)&a, sizeof a) < 0 || !send_fd(s, head, -1)) { say(4, "file descriptor store: %m"); close(s); s = -1; }
+    free(head);
+    return s;
+}
+
+static void stash_put(void) {
+    int s, fd;
+    char end[8];
+    if (!nstored() || !access(RUN "/shutting-down", F_OK) || (s = stash(P.fdkeep ? "keep" : "hold")) < 0) return;
+    for (int i = 0; i < nsock; i++) if (sock_names[i][0] == '\2') send_fd(s, sock_names[i] + 1, sock_fds[i]);
+    shutdown(s, SHUT_WR);
+    recv_fd(s, end, sizeof end, &fd);       // returns once everything has arrived
+    close(s);
+}
+
+static void stash_take(void) {
+    struct rlimit r;
+    if (P.fdstore <= 0) return;
+    if (!getrlimit(RLIMIT_NOFILE, &r) && r.rlim_cur < 3 * MAXSTORE) {
+        files_before = r;
+        r.rlim_cur = 3 * MAXSTORE;
+        if (r.rlim_max < r.rlim_cur) r.rlim_max = r.rlim_cur;
+        setrlimit(RLIMIT_NOFILE, &r);
+    }
+    int s = stash("take"), fd;
+    char name[300];
+    while (s >= 0 && recv_fd(s, name, sizeof name, &fd) > 0) {
+        if (fd < 0) continue;
+        store_fd(fd, name);
+    }
+    if (s >= 0) close(s);
+}
+
 static void drop_stored(const char *name) {
     for (int i = 0; i < nsock; i++)
         if (sock_names[i][0] == '\2' && !strcmp(sock_names[i] + 1, name)) {
-            close(sock_fds[i]);
-            memmove(&sock_fds[i], &sock_fds[i + 1], (nsock - i - 1) * sizeof *sock_fds);
-            memmove(&sock_names[i], &sock_names[i + 1], (nsock - i - 1) * sizeof *sock_names);
-            nsock--; i--;
+            forget_stored(i--);
         }
 }
 
@@ -1357,7 +1456,7 @@ static void on_notify(void) {
     }
     if (removes && name) drop_stored(name);
     for (int i = 0; i < nf; i++) {
-        if (store && nsock < MAXFD) { sock_fds[nsock] = fds[i]; sock_names[nsock++] = fmtstr("\2%s", name ? name : "stored"); }
+        if (store) store_fd(fds[i], name ? name : "stored");
         else close(fds[i]);
     }
 }
@@ -1540,9 +1639,46 @@ static bool open_notify(void) {
     return true;
 }
 
+static struct { char *unit, *name; int fd; usec until; } kept[4 * MAXSTORE];
+static int nkept;
+
+static void forget(int i) {
+    close(kept[i].fd); free(kept[i].unit); free(kept[i].name);
+    kept[i] = kept[--nkept];
+}
+
+static void serve_stash(int s) {
+    struct timeval limit = {5, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+    char head[320], name[300];
+    int fd;
+    if (recv_fd(s, head, sizeof head, &fd) <= 5 || head[4] != ' ') return;
+    const char *who = head + 5;
+    if (!strncmp(head, "take", 4)) {
+        for (int i = 0; i < nkept; i++) if (!strcmp(kept[i].unit, who)) send_fd(s, kept[i].name, kept[i].fd);
+        for (int i = nkept; i-- > 0;) if (!strcmp(kept[i].unit, who)) forget(i);
+        return;
+    }
+    // systemd empties the store of a unit that stays stopped, unless FileDescriptorStorePreserve=yes
+    usec until = !strncmp(head, "keep", 4) ? INF : now() + 10000000;
+    while (recv_fd(s, name, sizeof name, &fd) > 0) {
+        if (fd < 0) continue;
+        if (nkept == (int)(sizeof kept / sizeof *kept)) { close(fd); continue; }
+        kept[nkept].unit = must(strdup(who)); kept[nkept].name = must(strdup(name)); kept[nkept].fd = fd; kept[nkept++].until = until;
+    }
+}
+
 // One socket for everybody, at the address systemd uses: AppArmor profiles allow no other. The sender's control group
 // says which unit a message belongs to.
 static int run_dispatcher(void) {
+    struct sockaddr_un sa = {.sun_family = AF_UNIX, .sun_path = RUN "/stash"};
+    struct rlimit many = {5 * MAXSTORE, 5 * MAXSTORE};
+    setrlimit(RLIMIT_NOFILE, &many);
+    signal(SIGPIPE, SIG_IGN);
+    int store = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    unlink(sa.sun_path);
+    if (store < 0 || bind(store, (void *)&sa, sizeof sa) < 0 || chmod(sa.sun_path, 0600) < 0 || listen(store, 64) < 0) { say(3, "%s: %m", sa.sun_path); return 1; }
     struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = "/run/systemd/notify"};
     int one = 1, fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0), out = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     unlink(a.sun_path);
@@ -1552,6 +1688,15 @@ static int run_dispatcher(void) {
     }
     write_ready();
     for (;;) {
+        struct pollfd w[2] = {{fd, POLLIN, 0}, {store, POLLIN, 0}};
+        bool expires = false;
+        for (int i = nkept; i-- > 0;) if (kept[i].until <= now()) forget(i); else expires |= kept[i].until != INF;
+        poll(w, 2, expires ? 1000 : -1);
+        if (w[1].revents) {
+            int s = accept4(store, NULL, NULL, SOCK_CLOEXEC);
+            if (s >= 0) { serve_stash(s); close(s); }
+        }
+        if (!w[0].revents) continue;
         char b[8192 + 32], ctl[CMSG_SPACE(sizeof(struct ucred)) + CMSG_SPACE(sizeof(int) * 32)], fwd[CMSG_SPACE(sizeof(int) * 32)] = {0};
         struct iovec io = {b, 8192};
         struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = ctl, .msg_controllen = sizeof ctl};
@@ -1702,8 +1847,12 @@ static void stop_in_order(void) {
 }
 
 static void before_start(void) {
-    // dinit stops a dependency again once nobody needs it, systemd leaves it running
-    for (int i = 0; i < P.hold.n; i++) dinitctl(false, "--no-wait", "start", P.hold.v[i]);
+    // dinit stops a dependency again once nobody needs it, systemd leaves it running. One that has already finished must
+    // not be asked for, it would run a second time.
+    for (int i = 0; i < P.hold.n; i++) {
+        char u[300], d[300];
+        if (sscanf(P.hold.v[i], "%299s %299s", u, d) == 2 && unit_state(u, "active")) dinitctl(false, "--no-wait", "start", d);
+    }
     // Wants= without After=: started along with us. During the boot, dinit has already queued those.
     bool booted = access(RUN "/booted", F_OK) == 0;
     char *boot = booted ? NULL : read_file(RUN "/bootset");
@@ -2277,7 +2426,9 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "stop")) return scripted_stop();
     if (!strcmp(P.kind, "socket")) return run_socket();
     if (P.refuse && strcmp(P.kind, "service")) { admit(); save_state("failed", "failed"); return 1; }
+    stash_take();
     int rc = run_service();
+    stash_put();
     if (once) { char p[PATH_MAX]; snprintf(p, sizeof p, RUN "/state/%s", unit); unlink(p); }
     return rc;
 }

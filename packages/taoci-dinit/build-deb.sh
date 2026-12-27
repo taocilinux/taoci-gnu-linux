@@ -60,5 +60,5 @@ install -m644 debian/triggers debian/conffiles "$D/DEBIAN/"
 chmod -R go-w "$D"
 dpkg-deb --root-owner-group -Zxz --build "$D" "/out/taoci-dinit_${VERSION}_$ARCH.deb" >/dev/null
 ( cd /out && sha256sum -- *.deb > SHA256SUMS )
-chown -R "$HOST_UID:$HOST_GID" /out
+chown -R "$HOST_UID:$HOST_GID" /out 2>/dev/null || true     # Apple's container maps the owner itself and refuses
 ls /out

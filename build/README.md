@@ -16,6 +16,7 @@ sha256sum -c out/taoci-gnulinux-amd64.iso.sha256
 - Each checkout gets its own work volume (`taoci-work-<number>`), so two checkouts can build at once.
 - Glaze and the Taoci apps are installed from the Taoci archive. A change to them is in the image once its package is
   published there.
+- `TAOCI_DINIT_DEBS=<dir>` takes the init packages from a local build (`packages/taoci-dinit/build-deb.sh`) instead of the archive.
 - `TAOCI_KERNEL=stock` uses Debian's kernel instead of ours. The other variables are listed at the top of the script.
 - On Windows, use WSL2 and clone inside its file system (`~/`), not under `/mnt/c`.
 - Without a machine for it, run the workflow **Build live ISO (x86_64)** on GitHub and download the artifact.
@@ -36,6 +37,7 @@ Real hardware is the least tested part of Taoci, so a report helps even when eve
 - Secure Boot can stay on. Pick the entry under **Other kernels** in the boot menu, our own kernel needs its key
   enrolled first. See [Secure Boot](../kernel/README.md#secure-boot-mok-enrollment).
 - Black screen or no desktop: restart and pick **safe graphics**.
+- Services missing or a hang before the desktop: pick **Live (systemd instead of dinit)** and say in the report whether that one works.
 - **Live to RAM** copies the system into memory (about 4 GB), after that the stick can be removed.
 - The live user is `glaze` and logs in by itself, the `sudo` password is `live`.
 - NVIDIA cards run on the open `nouveau` driver in the live session.

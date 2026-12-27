@@ -473,6 +473,34 @@ class Manager:
             os.unlink(f"{RUN}/state/{name}")
         self.reply(msg)
 
+    def freeze(self, msg, name, on):
+        """systemd-sleep freezes user.slice, so that nothing of the user runs while the machine goes to sleep."""
+        if name.endswith(".slice"):
+            path = self.units.cgroup_of(name)
+        elif name in self.scopes:
+            path = self.scopes[name]["path"]
+        else:
+            n = self.exists(name)
+            path = n and self.units.state(n)["ControlGroup"]
+        if not path or not os.path.isdir(CGROUP + path):
+            raise unknown(name)
+
+        def work():
+            cg_write(path, "cgroup.freeze", int(on))
+            end = time.monotonic() + 20
+            while f"frozen {int(on)}" not in read(f"{CGROUP}{path}/cgroup.events"):
+                if time.monotonic() > end:
+                    cg_write(path, "cgroup.freeze", 0)
+                    raise ControlError(f"{name} did not {'freeze' if on else 'thaw'} in time")
+                time.sleep(0.01)
+        self.in_thread(work, lambda e: self.fail(msg, "org.freedesktop.DBus.Error.Failed", str(e)) if e else self.reply(msg))
+
+    def do_FreezeUnit(self, msg, name):
+        self.freeze(msg, name, True)
+
+    def do_ThawUnit(self, msg, name):
+        self.freeze(msg, name, False)
+
     def do_KillUnit(self, msg, name, whom, sig):
         n = self.exists(name)
         if n is None:

@@ -42,7 +42,7 @@ DEGRADED = {
     "RestartSteps", "RestartMaxDelaySec", "RestartRandomizedDelaySec", "RestartMode", "RuntimeRandomizedExtraSec", "ExitType", "DisableControllers", "DefaultMemoryLow",
     "DefaultMemoryMin", "Upholds", "PropagatesReloadTo", "ReloadPropagatedFrom", "PropagatesStopTo", "StopPropagatedFrom", "SuccessAction",
     "FailureAction", "SuccessActionExitStatus", "FailureActionExitStatus", "JobTimeoutSec", "JobRunningTimeoutSec", "JobTimeoutAction",
-    "JobTimeoutRebootArgument", "StartLimitAction", "RebootArgument", "SurviveFinalKillSignal", "FileDescriptorStorePreserve", "TTYRows",
+    "JobTimeoutRebootArgument", "StartLimitAction", "RebootArgument", "SurviveFinalKillSignal", "TTYRows",
     "TTYColumns", "StandardInputText", "StandardInputData", "ReloadLimitIntervalSec", "ReloadLimitBurst", "MemoryPressureThresholdSec",
     # sockets
     "MaxConnectionsPerSource", "TriggerLimitIntervalSec", "TriggerLimitBurst", "PollLimitIntervalSec", "PollLimitBurst",
@@ -51,19 +51,25 @@ DEGRADED = {
     "AcceptFileDescriptors", "TimeoutSec", "PassPIDFD",
     # timers and paths
     "FixedRandomDelay", "RandomizedOffsetSec", "DeferReactivation", "RemainAfterElapse",
+    # job engine, login records and other knobs that systemd acts on and we do not
+    "OnFailureJobMode", "OnSuccessJobMode", "RootDirectoryStartOnly", "PermissionsStartOnly",
+    "UtmpIdentifier", "UtmpMode", "SyslogLevel", "MountFlags", "SetLoginEnvironment", "ConcurrencySoftMax", "ConcurrencyHardMax",
+    "MaxConnections", "PassPacketInfo", "Timestamping", "Writable", "DeferAcceptSec", "TimeoutIdleSec",
+    "XAttrListen", "XAttrAccept", "XAttrEntryPoint",
     # mounts
     "SloppyOptions", "LazyUnmount", "ReadWriteOnly",
 }
 
+# Guards against a mistaken 'systemctl start' or 'stop', on half of the boot units.
+NOTED = {"RefuseManualStart", "RefuseManualStop"}
+
 # No effect on what runs: documentation, accounting, job engine hints that dinit has no use for.
 IGNORED = {
     "Documentation", "SourcePath", "CPUAccounting", "MemoryAccounting", "TasksAccounting", "IOAccounting", "IPAccounting",
-    "BlockIOAccounting", "CPUShares", "BlockIOWeight", "StartupCPUShares", "MemoryLimit", "IgnoreOnIsolate", "AllowIsolate", "RefuseManualStart",
-    "RefuseManualStop", "OnFailureJobMode", "OnSuccessJobMode", "CollectMode", "GuessMainPID", "RootDirectoryStartOnly", "PermissionsStartOnly",
-    "MemoryPressureWatch", "CPUPressureWatch", "IOPressureWatch", "CPUPressureThresholdSec", "IOPressureThresholdSec", "FileDescriptorStoreMax", "UtmpIdentifier", "UtmpMode", "SyslogLevel", "AccuracySec",
-    "XAttrListen", "XAttrAccept", "XAttrEntryPoint", "ConcurrencySoftMax", "ConcurrencyHardMax", "Timestamping", "PassPacketInfo",
-    "MaxConnections", "Writable", "TimeoutIdleSec", "MountFlags", "DeferAcceptSec", "Description",
-    "SetLoginEnvironment",
+    "BlockIOAccounting", "CPUShares", "BlockIOWeight", "StartupCPUShares", "MemoryLimit", "IgnoreOnIsolate", "AllowIsolate",
+    "CollectMode", "GuessMainPID",
+    "MemoryPressureWatch", "CPUPressureWatch", "IOPressureWatch", "CPUPressureThresholdSec", "IOPressureThresholdSec", "FileDescriptorStoreMax", "FileDescriptorStorePreserve", "AccuracySec",
+    "Description",
 }
 
 LIMITS = {
@@ -151,7 +157,7 @@ def signal_number(text):
 
 
 def classify(section, key):
-    """'handled', 'refused', 'hardening', 'degraded', 'ignored' or 'unknown'."""
+    """'handled', 'refused', 'hardening', 'degraded', 'note', 'ignored' or 'unknown'."""
     if section.startswith("X-") or key.startswith("X-") or section == "Install":
         return "ignored"
     if section == "Unit" and (key.startswith("Condition") or key.startswith("Assert")):
@@ -160,7 +166,7 @@ def classify(section, key):
         return "handled"
     if key in REFUSED.get(section, ()):
         return "refused"
-    for name, table in (("hardening", HARDENING), ("degraded", DEGRADED), ("ignored", IGNORED)):
+    for name, table in (("hardening", HARDENING), ("degraded", DEGRADED), ("note", NOTED), ("ignored", IGNORED)):
         if key in table:
             return name
     return "unknown"
