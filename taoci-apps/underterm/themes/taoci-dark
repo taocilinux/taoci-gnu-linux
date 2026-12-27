@@ -1,0 +1,23 @@
+# Taoci dark, the same colours as Taoci Terminal
+background = #2b2926
+foreground = #f3efe6
+cursor-color = #d97757
+cursor-text = #2b2926
+selection-background = #584035
+selection-foreground = #f3efe6
+palette = 0=#3a3631
+palette = 1=#e0705f
+palette = 2=#8db58a
+palette = 3=#e0b04f
+palette = 4=#7fa8cf
+palette = 5=#c58bb9
+palette = 6=#6fbdb6
+palette = 7=#d9d2c3
+palette = 8=#9d9385
+palette = 9=#ee8a7c
+palette = 10=#a3c9a0
+palette = 11=#edc26b
+palette = 12=#9bbfe0
+palette = 13=#d6a3cc
+palette = 14=#8ed0c9
+palette = 15=#f3efe6

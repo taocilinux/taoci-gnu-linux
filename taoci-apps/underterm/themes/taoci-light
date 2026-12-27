@@ -1,0 +1,23 @@
+# Taoci light, the same colours as Taoci Terminal
+background = #faf9f5
+foreground = #2b2926
+cursor-color = #d97757
+cursor-text = #2b1a12
+selection-background = #f2d5c6
+selection-foreground = #2b2926
+palette = 0=#2b2926
+palette = 1=#b03a2e
+palette = 2=#426745
+palette = 3=#745100
+palette = 4=#3e6a94
+palette = 5=#8a4f7d
+palette = 6=#2f7f7a
+palette = 7=#d9d2c3
+palette = 8=#6b665c
+palette = 9=#a34435
+palette = 10=#566f45
+palette = 11=#85621c
+palette = 12=#35648f
+palette = 13=#814577
+palette = 14=#286d67
+palette = 15=#efebe0

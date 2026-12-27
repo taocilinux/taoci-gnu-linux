@@ -10,13 +10,14 @@
 # uncommitted changes.
 #
 # Version: <VERSION_ID>.<UTC time of the newest commit that touched the package's sources>. A merge counts with
-# its own time, so a branch that sat for a while still gets a higher version.
+# its own time, so a branch that sat for a while still gets a higher version. underterm is not ours and starts with
+# its own version instead of the release's.
 # Environment: TAOCI_DOCKER, TAOCI_ARCH (amd64 or arm64, default amd64), TAOCI_APPS_IMAGE (image name, default
 # taoci-apps-builder).
 set -euo pipefail
 
 ALL=(taoci-icon-theme taoci-files taoci-terminal taoci-text taoci-calculator taoci-monitor taoci-viewer
-     taoci-store taoci-tools taoci-apps)
+     taoci-store taoci-tools taoci-apps underterm)
 
 if [ "${1:-}" != --in-container ]; then
   HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
@@ -39,7 +40,8 @@ if [ "${1:-}" != --in-container ]; then
   }
   # shellcheck disable=SC2046  # the paths have no spaces
   newest() { git log -1 --first-parent "$@" -- $(sources "$p"); }
-  version() { echo "$release.$(TZ=UTC0 newest --date=format-local:%Y%m%d%H%M --format=%cd)"; }
+  base() { case "$1" in underterm) echo 1.5.0 ;; *) echo "$release" ;; esac; }
+  version() { echo "$(base "$p").$(TZ=UTC0 newest --date=format-local:%Y%m%d%H%M --format=%cd)"; }
 
   if [ "${1:-}" = --versions ]; then for p in "${ALL[@]}"; do echo "$p $(version)"; done; exit 0; fi
 
@@ -84,6 +86,7 @@ for p in "$@"; do
     taoci-apps) mkdir "$S" ;;
     taoci-icon-theme) cp -r /tree/taoci-apps/icon-theme "$S" ;;
     taoci-viewer) bash /tree/taoci-apps/tools/viewer-source.sh "$S" --vendor ;;
+    underterm) bash /tree/taoci-apps/underterm/source.sh "$S" ;;
     *) cp -r "/tree/taoci-apps/$p" "$S" ;;
   esac
   cp -r "$pkg/debian" "$S/debian"
