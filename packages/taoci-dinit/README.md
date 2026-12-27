@@ -70,4 +70,4 @@ tests/boot.sh taoci.iso out-dinit out-boot   # dinit, systemd, rescue and LightD
 tests/package.sh out-dinit out-boot          # install, reinstall, remove, purge
 ```
 
-The image build runs the translator too and stops if a boot unit is refused (hook `0450-dinit`). Not tested yet: real hardware, emergency mode, and installs with LUKS.
+The image build runs the translator too and stops if a boot unit is refused (hook `0450-dinit`). Not tested yet: real hardware, emergency mode, and a system set up by the installer, with or without LUKS.
