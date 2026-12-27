@@ -1,0 +1,39 @@
+Source: underterm
+Section: x11
+Priority: optional
+Maintainer: Taoci GNU/Linux <packages@taocilinux.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ libfontconfig-dev,
+ libfreetype-dev,
+ libharfbuzz-dev,
+ libpixman-1-dev,
+ libpng-dev,
+ libwayland-dev,
+ libx11-dev,
+ libxkbcommon-dev,
+ ncurses-bin,
+ pkgconf,
+ wayland-protocols (>= 1.32),
+ zlib1g-dev,
+Standards-Version: 4.7.2
+Homepage: https://github.com/tarilka0gg/underterm
+
+Package: underterm
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ fonts-noto-mono | fonts-noto-core,
+Recommends:
+ xdg-utils,
+Provides:
+ x-terminal-emulator,
+Description: fast and small Wayland terminal emulator
+ A terminal emulator based on st, with scrollback, search, ligatures and the
+ kitty graphics protocol. It has no tabs or splits.
+ .
+ This package has the Wayland program and Taoci's defaults: the font, spacing
+ and cursor of Taoci Terminal, and its light and dark colours, which follow the
+ desktop in open windows. /etc/xdg/underterm/config has the defaults, and
+ ~/.config/underterm/config counts over them.

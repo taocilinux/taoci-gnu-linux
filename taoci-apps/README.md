@@ -13,5 +13,7 @@ Forked, rebranded and themed essential apps for Taoci GNU/Linux.
 
 Each fork has a `NOTICE-TAOCI.md` (upstream, tag, commit, changes). Shared: `theme/` (CSS templates and loaders),
 `tools/` (generators and patch scripts), `icons/`, `icon-theme/Taoci`.
+`underterm/` holds a patch, settings and colours for [underterm](https://github.com/tarilka0gg/underterm) (MIT), an optional
+second terminal that keeps its own name. Its source is fetched at build time.
 Debian packages: `../packages/apps/build-debs.sh OUTDIR`. For development, `./build-all.sh` installs everything to
 `/usr/local`. See `DECISIONS.md`, `INTEGRATION.md`, `PACKAGING-TODO.md`.
