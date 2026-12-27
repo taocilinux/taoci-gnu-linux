@@ -1,0 +1,17 @@
+# Taoci defaults for underterm, for every user of this computer.
+# Your own settings go in ~/.config/underterm/config and count over these, one line at a time.
+# /usr/share/underterm/config lists every setting there is.
+#
+# The colours are not here: Taoci's light and dark ones follow the desktop. Colours in your own config, or in
+# ~/.config/underterm/colors, count over them.
+
+font = Noto Sans Mono:size=9
+bold-is-bright = false
+
+padding-x = 14
+padding-y = 12
+columns = 100
+rows = 30
+
+cursor-shape = bar
+cursor-thickness = 2

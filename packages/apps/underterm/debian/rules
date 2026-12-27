@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	dh_auto_build -- wayland PREFIX=/usr
+
+override_dh_auto_install:
+	mkdir -p debian/underterm/usr/share/terminfo
+	TERMINFO=$(CURDIR)/debian/underterm/usr/share/terminfo dh_auto_install --destdir=debian/underterm -- PREFIX=/usr
+	install -Dm644 taoci/config debian/underterm/etc/xdg/underterm/config
+	install -Dm644 -t debian/underterm/usr/share/underterm/themes taoci/themes/taoci-light taoci/themes/taoci-dark
