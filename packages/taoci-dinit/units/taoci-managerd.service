@@ -1,0 +1,13 @@
+[Unit]
+Description=systemd1 Bus Interface, Timers and Paths for dinit
+Requires=dbus.service
+After=dbus.service
+Before=basic.target
+DefaultDependencies=no
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/taoci-dinit/taoci-managerd
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-900

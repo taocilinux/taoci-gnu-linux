@@ -1,0 +1,15 @@
+#!/bin/sh
+# dinit is PID 1 of this image. Fail the build when a unit the system starts with cannot be translated, or when dinit
+# itself finds a mistake in the result, so that neither is found out at the first boot.
+set -e
+[ "$(readlink -f /usr/sbin/init)" = /usr/lib/taoci-dinit/init ] || { echo "0450-dinit: /usr/sbin/init is not dinit's" >&2; exit 1; }
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+/usr/lib/taoci-dinit/unit2dinit --out "$out" --target default.target --level degraded
+python3 - "$out/report.json" <<'PY'
+import json, sys
+bad = [r for r in json.load(open(sys.argv[1])) if r["level"] == "refused"]
+sys.exit("0450-dinit: refused: " + ", ".join(sorted({r["unit"] for r in bad})) if bad else 0)
+PY
+dinit-check -d "$out/services" boot
+echo "0450-dinit: units translated"

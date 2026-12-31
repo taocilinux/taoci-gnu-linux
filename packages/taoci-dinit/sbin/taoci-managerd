@@ -1,0 +1,1194 @@
+#!/usr/bin/python3 -IB
+"""The parts of systemd's manager that other programs talk to, for a system that dinit runs.
+
+Owns org.freedesktop.systemd1 on the system bus: logind's scopes and slices, D-Bus activation, and the calls that
+desktop programs make to start and look at units. Also runs timers and path units, and starts what udev rules ask for."""
+import ctypes
+import errno
+import fcntl
+import json
+import os
+import queue
+import random
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, "/usr/lib/taoci-dinit")
+from jeepney import DBusAddress, HeaderFields, MessageFlag, MessageType, new_error, new_method_call, new_method_return, new_signal  # noqa: E402
+from jeepney.fds import FileDescriptor  # noqa: E402
+from jeepney.io.blocking import open_dbus_connection  # noqa: E402
+from jeepney.low_level import Parser  # noqa: E402
+
+from unitlib import control  # noqa: E402
+from unitlib.control import CGROUP, RUN, ControlError, Units, read  # noqa: E402
+
+NAME, PATH = "org.freedesktop.systemd1", "/org/freedesktop/systemd1"
+MANAGER, UNIT = NAME + ".Manager", NAME + ".Unit"
+BUS = DBusAddress("/org/freedesktop/DBus", "org.freedesktop.DBus", "org.freedesktop.DBus")
+STAMPS = "/var/lib/systemd/timers"
+TRANSIENT = "/run/systemd/transient"
+
+
+def log(prio, text):
+    print(f"<{prio}>{text}", file=sys.stderr, flush=True)
+
+
+def unit_path(name):
+    out = "".join(c if c.isascii() and c.isalnum() and not (i == 0 and c.isdigit()) else "".join(f"_{b:02x}" for b in c.encode()) for i, c in enumerate(name))
+    return f"{PATH}/unit/{out}"
+
+
+def path_unit(path):
+    label = path.removeprefix(f"{PATH}/unit/")
+    return re.sub(rb"_([0-9a-f]{2})", lambda m: bytes([int(m[1], 16)]), label.encode()).decode(errors="replace")
+
+
+class DBusError(Exception):
+    def __init__(self, name, text):
+        super().__init__(text)
+        self.name = name if "." in name.removeprefix("org.") else f"{NAME}.{name}"
+
+
+def unknown(name):
+    return DBusError("NoSuchUnit", f"Unit {name} not found.")
+
+
+# ---------------------------------------------------------------- control groups for scopes and slices
+
+def cg_write(path, key, value):
+    try:
+        with open(f"{CGROUP}{path}/{key}", "w") as f:
+            f.write(str(value))
+        return True
+    except OSError as e:
+        if e.errno not in (errno.ENOENT, errno.ESRCH):
+            log(4, f"could not write {value} to {path}/{key}: {e.strerror}")
+        return False
+
+
+def cg_make(path):
+    part = ""
+    for piece in path.strip("/").split("/"):
+        for c in ("cpu", "memory", "pids", "io"):
+            try:
+                with open(f"{CGROUP}{part}/cgroup.subtree_control", "w") as f:
+                    f.write("+" + c)
+            except OSError:
+                pass
+        part += "/" + piece
+        try:
+            os.mkdir(CGROUP + part, 0o755)
+        except FileExistsError:
+            pass
+
+
+def cg_pids(path):
+    out = []
+    for base, _, _ in os.walk(CGROUP + path):
+        out += [int(p) for p in read(f"{base}/cgroup.procs").split()]
+    return out
+
+
+def cg_apply(path, props):
+    """The resource settings of a unit, as D-Bus sends them."""
+    top = (1 << 64) - 1
+    for k, v in props:
+        if k in ("TasksMax", "MemoryMax", "MemoryHigh", "MemoryLow", "MemoryMin", "MemorySwapMax"):
+            key = "pids.max" if k == "TasksMax" else "memory." + {"MemorySwapMax": "swap.max"}.get(k, k[6:].lower())
+            cg_write(path, key, "max" if v == top else v)
+        elif k == "TasksMaxScale":
+            total = min(int(read("/proc/sys/kernel/threads-max", "32768")), int(read("/proc/sys/kernel/pid_max", "32768")))
+            cg_write(path, "pids.max", total * v // 0xFFFFFFFF)
+        elif k == "MemoryMaxScale" or k == "MemoryHighScale":
+            cg_write(path, "memory." + k[6:-5].lower(), os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") * v // 0xFFFFFFFF)
+        elif k in ("CPUWeight", "IOWeight") and v != top:
+            cg_write(path, "cpu.weight" if k == "CPUWeight" else "io.weight", v)
+        elif k == "CPUQuotaPerSecUSec":
+            cg_write(path, "cpu.max", "max" if v == top else f"{max(v // 10, 1000)} 100000")
+
+
+# ---------------------------------------------------------------- the daemon
+
+class Manager:
+    def __init__(self):
+        self.units = Units()
+        self.conn = open_dbus_connection(bus="SYSTEM", enable_fds=True)
+        self.lock = threading.Lock()        # one writer at a time on the connection
+        self.done = queue.Queue()           # callables from worker threads for the main loop
+        self.wake_r, self.wake_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.job = 0
+        self.scopes = {}                    # name: {path, props, eventfd}
+        self.uids = {}                      # bus name: user ID
+        self.calls = {}                     # serial: callback for replies to our own calls
+        self.known = {}                     # unit: last ActiveState sent out
+        self.peers = {}                     # socket number: connection on /run/systemd/private
+        os.makedirs(f"{RUN}/scopes", exist_ok=True)
+        for name in os.listdir(f"{RUN}/scopes"):     # we were restarted, the scopes were not
+            self.scopes[name] = {"path": read(f"{RUN}/scopes/{name}").strip(), "props": []}
+
+    # ---- bus plumbing
+
+    def send(self, msg, serial=None):
+        with self.lock:
+            self.conn.send(msg, serial=serial)
+
+    def answer(self, to, msg):
+        """A reply goes back the way the call came, over the bus or a private connection."""
+        peer = getattr(to, "peer", None)
+        peer.send(msg) if peer else self.send(msg)
+
+    def ask(self, msg, then=None):
+        with self.lock:
+            serial = next(self.conn.outgoing_serial)
+            if then:
+                self.calls[serial] = then
+            self.conn.send(msg, serial=serial)
+
+    def signal(self, member, sig, body, path=PATH, iface=MANAGER):
+        self.send(new_signal(DBusAddress(path, interface=iface), member, sig, body))
+        for peer in list(self.peers.values()):
+            peer.send(new_signal(DBusAddress(path, interface=iface), member, sig, body))
+
+    def later(self, f):
+        self.done.put(f)
+        try:
+            os.write(self.wake_w, b"x")
+        except BlockingIOError:
+            pass
+
+    def in_thread(self, work, then=None):
+        def run():
+            error = None
+            try:
+                work()
+            except ControlError as e:
+                error = e
+            except Exception as e:      # noqa: BLE001 - one broken job must not end the daemon
+                log(3, f"job failed: {e!r}")
+                error = e
+            if then:
+                self.later(lambda: then(error))
+        threading.Thread(target=run, daemon=True).start()
+
+    def reply(self, msg, sig=None, body=()):
+        if not msg.header.flags & MessageFlag.no_reply_expected:
+            self.answer(msg, new_method_return(msg, sig, body))
+
+    def fail(self, msg, name, text):
+        if not msg.header.flags & MessageFlag.no_reply_expected:
+            self.answer(msg, new_error(msg, name, "s", (text,)))
+
+    # ---- jobs
+
+    def new_job(self):
+        self.job += 1
+        return self.job, f"{PATH}/job/{self.job}"
+
+    def job_removed(self, number, name, result):
+        self.signal("JobRemoved", "uoss", (number, f"{PATH}/job/{number}", name, result))
+        self.changed(name)
+
+    def changed(self, name):
+        """PropertiesChanged for whoever watches a unit's state."""
+        s = self.units.state(name)
+        if self.known.get(name) != s["ActiveState"]:
+            self.known[name] = s["ActiveState"]
+            self.signal("PropertiesChanged", "sa{sv}as", (UNIT, {"ActiveState": ("s", s["ActiveState"]), "SubState": ("s", s["SubState"])}, []),
+                        path=unit_path(name), iface="org.freedesktop.DBus.Properties")
+
+    def run_job(self, msg, verb, name):
+        number, path = self.new_job()
+        u = self.units
+        self.signal("JobNew", "uos", (number, path, name))
+        self.reply(msg, "o", (path,))
+        if name in ("poweroff.target", "reboot.target", "halt.target", "kexec.target") and verb in ("start", "restart"):
+            subprocess.Popen(["/usr/lib/taoci-dinit/systemctl", name.split(".")[0]], start_new_session=True)
+            return
+        if name.endswith(".slice"):
+            cg_make(u.cgroup_of(name))
+            return self.job_removed(number, name, "done")
+
+        def work():
+            if verb == "start":
+                u.start(name)
+            elif verb == "stop":
+                u.stop(name)
+            elif verb == "restart" or (verb == "try-restart" and u.active(name)):
+                u.restart(name)
+            elif verb == "reload":
+                u.reload(name)
+            elif verb == "reload-or-restart" or (verb == "reload-or-try-restart" and u.active(name)):
+                (u.reload if u.active(name) and u.can_reload(name) else u.restart)(name)
+
+        def after(error):
+            if error:
+                log(4, f"{verb} {name}: {error}")
+            self.job_removed(number, name, "failed" if error else "done")
+            if verb == "start" and u.units.get(name, {}).get("stop_unneeded"):
+                # suspend.target and the like are done as soon as their services have run
+                self.in_thread(lambda: self.release(name))
+        self.in_thread(work, after)
+
+    def release(self, name):
+        todo, seen = [name], []
+        while todo:
+            n = todo.pop(0)
+            seen.append(n)
+            todo += [o for o in self.units.units[n]["edges"] if self.units.units.get(o, {}).get("stop_unneeded") and o not in seen]
+            todo += [k for k, v in self.units.units.items() if n in v["edges"] and v.get("stop_unneeded") and k not in seen]
+        for n in seen:
+            if self.units.active(n):
+                self.units.stop(n)
+
+    # ---- who may do what
+
+    def authorized(self, msg, then):
+        """Root may do everything, others are looked up in polkit as systemd does it."""
+        if getattr(msg, "peer", None):
+            return self.guard(msg, then)        # only root can open that socket
+        sender = msg.header.fields.get(HeaderFields.sender)
+
+        def with_uid(uid):
+            self.uids[sender] = uid
+            if uid == 0:
+                return self.guard(msg, then)
+            details = {"unit": str(msg.body[0])} if msg.body and isinstance(msg.body[0], str) else {}
+            interactive = bool(msg.header.flags & MessageFlag.allow_interactive_authorization)
+            polkit = DBusAddress("/org/freedesktop/PolicyKit1/Authority", "org.freedesktop.PolicyKit1", "org.freedesktop.PolicyKit1.Authority")
+            action = "org.freedesktop.systemd1." + ("reload-daemon" if msg.header.fields[HeaderFields.member] == "Reload" else
+                                                    "manage-unit-files" if "UnitFiles" in msg.header.fields[HeaderFields.member] else "manage-units")
+
+            def answer(reply):
+                if reply.header.message_type == MessageType.method_return and reply.body[0][0]:
+                    self.guard(msg, then)
+                else:
+                    self.fail(msg, "org.freedesktop.DBus.Error.AccessDenied", "Permission denied")
+            self.ask(new_method_call(polkit, "CheckAuthorization", "(sa{sv})sa{ss}us",
+                                     (("system-bus-name", {"name": ("s", sender)}), action, details, 1 if interactive else 0, "")), answer)
+
+        if sender in self.uids:
+            return with_uid(self.uids[sender])
+
+        def got(reply):
+            if reply.header.message_type == MessageType.method_return:
+                with_uid(reply.body[0])
+            else:
+                self.fail(msg, "org.freedesktop.DBus.Error.AccessDenied", "Caller is gone")
+        self.ask(new_method_call(BUS, "GetConnectionUnixUser", "s", (sender,)), got)
+
+    def guard(self, msg, f):
+        try:
+            f()
+        except DBusError as e:
+            self.fail(msg, e.name, str(e))
+        except ControlError as e:
+            self.fail(msg, f"{NAME}.NoSuchUnit" if e.code == 5 else "org.freedesktop.DBus.Error.Failed", str(e))
+        except Exception as e:      # noqa: BLE001
+            log(3, f"{msg.header.fields.get(HeaderFields.member)}: {e!r}")
+            self.fail(msg, "org.freedesktop.DBus.Error.Failed", str(e))
+
+    # ---- incoming messages
+
+    def on_message(self, msg):
+        kind, h = msg.header.message_type, msg.header.fields
+        if kind in (MessageType.method_return, MessageType.error):
+            then = self.calls.pop(h.get(HeaderFields.reply_serial), None)
+            if then:
+                then(msg)
+            return
+        member, iface, path = h.get(HeaderFields.member), h.get(HeaderFields.interface), h.get(HeaderFields.path)
+        if kind == MessageType.signal:
+            if member == "ActivationRequest" and h.get(HeaderFields.sender) == "org.freedesktop.DBus":
+                self.activation(msg.body[0])
+            elif member == "NameOwnerChanged" and not msg.body[2]:
+                self.uids.pop(msg.body[0], None)
+            return
+        if iface == "org.freedesktop.DBus.Peer":
+            return self.reply(msg) if member == "Ping" else self.reply(msg, "s", (read("/etc/machine-id").strip(),))
+        if iface == "org.freedesktop.DBus.Introspectable":
+            return self.reply(msg, "s", (INTROSPECT,))
+        if iface == "org.freedesktop.DBus.Properties":
+            return self.guard(msg, lambda: self.properties(msg, member, path))
+        if path.startswith(f"{PATH}/unit/"):
+            name = path_unit(path)
+            if member == "Abandon":
+                return self.authorized(msg, lambda: self.abandon(msg, name))
+            verb = {"Start": "StartUnit", "Stop": "StopUnit", "Restart": "RestartUnit", "Reload": "ReloadUnit", "TryRestart": "TryRestartUnit",
+                    "Kill": "KillUnit", "ResetFailed": "ResetFailedUnit", "Ref": "RefUnit", "Unref": "UnrefUnit"}.get(member)
+            if verb:
+                msg.body = (name, *msg.body)
+                member = verb
+        f = getattr(self, "do_" + (member or ""), None)
+        if f is None:
+            return self.fail(msg, "org.freedesktop.DBus.Error.UnknownMethod", f"{member} is not supported while dinit runs the system")
+        if member in OPEN:
+            self.guard(msg, lambda: f(msg, *msg.body))
+        else:
+            self.authorized(msg, lambda: f(msg, *msg.body))
+
+    def activation(self, name):
+        def work():
+            n = self.units.resolve(name, create=True)
+            if n is None:
+                raise ControlError(f"Unit {name} not found.", 5)
+            self.units.start(n)
+
+        def after(error):
+            if error:
+                log(4, f"D-Bus activation of {name}: {error}")
+                code = f"{NAME}.NoSuchUnit" if getattr(error, "code", 1) == 5 else "org.freedesktop.DBus.Error.Spawn.Failed"
+                self.send(new_signal(DBusAddress("/org/freedesktop/DBus", interface=NAME + ".Activator"), "ActivationFailure", "sss", (name, code, str(error))))
+        self.in_thread(work, after)
+
+    # ---- methods of the manager
+
+    def do_Subscribe(self, msg):
+        self.reply(msg)
+
+    do_Unsubscribe = do_Subscribe
+
+    def do_RefUnit(self, msg, name):
+        self.reply(msg)
+
+    do_UnrefUnit = do_RefUnit
+
+    def unit_verb(verb):
+        def do(self, msg, name, mode="replace"):
+            full = control.full_name(name)
+            if full in self.scopes:
+                if verb != "stop":
+                    raise DBusError("OnlyByDependency", f"{full} cannot be started")
+                return self.stop_scope(msg, full)
+            if full.endswith(".scope"):
+                raise unknown(full)
+            if verb == "stop" and full.endswith(".slice"):
+                self.reply(msg, "o", (self.new_job()[1],))
+                self.stop_slice(full)
+                return self.job_removed(self.job, full, "done")
+            n = full if full.endswith(".slice") else self.units.resolve(full)
+            if n is None and "@" in full and self.units.find_file(re.sub(r"@.*(\.\w+)$", r"@\1", full)):
+                # translating takes a moment, the bus must not wait for it
+                def then(error):
+                    self.guard(msg, lambda: self.run_job(msg, verb, self.units.need(full)))
+                return self.in_thread(lambda: self.units.resolve(full, create=True), then)
+            if n is None and full in ("poweroff.target", "reboot.target", "halt.target", "kexec.target"):
+                n = full
+            if n is None:
+                self.units.need(full)
+            self.run_job(msg, verb, n)
+        return do
+
+    do_StartUnit, do_StopUnit, do_RestartUnit = unit_verb("start"), unit_verb("stop"), unit_verb("restart")
+    do_TryRestartUnit, do_ReloadUnit = unit_verb("try-restart"), unit_verb("reload")
+    do_ReloadOrRestartUnit, do_ReloadOrTryRestartUnit = unit_verb("reload-or-restart"), unit_verb("reload-or-try-restart")
+
+    def exists(self, name):
+        full = control.full_name(name)
+        if full in self.scopes:
+            return full
+        if full.endswith(".slice"):
+            return full if os.path.isdir(CGROUP + self.units.cgroup_of(full)) else None
+        return self.units.resolve(full)
+
+    def do_GetUnit(self, msg, name):
+        n = self.exists(name)
+        if n is None:
+            raise unknown(name)
+        self.reply(msg, "o", (unit_path(n),))
+
+    def do_LoadUnit(self, msg, name):
+        self.reply(msg, "o", (unit_path(self.exists(name) or control.full_name(name)),))
+
+    def do_GetUnitByPID(self, msg, pid):
+        cg = read(f"/proc/{pid or os.getpid()}/cgroup").strip().partition("::")[2]
+        for part in reversed(cg.split("/")):
+            if part.endswith((".service", ".scope")) and (part in self.scopes or self.units.resolve(part)):
+                return self.reply(msg, "o", (unit_path(part),))
+        raise DBusError("NoUnitForPID", f"PID {pid} does not belong to any unit")
+
+    def row(self, n):
+        s, u = self.units.state(n), self.units.units.get(n, {})
+        return (n, u.get("description", n), "loaded", s["ActiveState"], s["SubState"], "", unit_path(n), 0, "", "/")
+
+    def do_ListUnits(self, msg):
+        self.units.load()
+        self.reply(msg, "a(ssssssouso)", ([self.row(n) for n in (*self.units.units, *self.scopes)],))
+
+    def do_ListUnitsByNames(self, msg, names):
+        self.reply(msg, "a(ssssssouso)", ([self.row(n) for n in names],))
+
+    def do_ListUnitsByPatterns(self, msg, states, patterns):
+        from fnmatch import fnmatch
+        rows = [self.row(n) for n in (*self.units.units, *self.scopes) if not patterns or any(fnmatch(n, p) for p in patterns)]
+        self.reply(msg, "a(ssssssouso)", ([r for r in rows if not states or r[3] in states or r[4] in states],))
+
+    def do_ListJobs(self, msg):
+        self.reply(msg, "a(usssoo)", ([],))
+
+    def offline(self, *args):
+        r = subprocess.run([control.REAL_SYSTEMCTL, *args], env={**os.environ, "SYSTEMD_OFFLINE": "1"}, capture_output=True, text=True)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+    def do_GetUnitFileState(self, msg, name):
+        out = self.offline("is-enabled", name)[1]
+        if not out or out == "not-found":
+            raise DBusError("org.freedesktop.DBus.Error.FileNotFound", f"Unit file {name} does not exist.")
+        self.reply(msg, "s", (out,))
+
+    def files(self, msg, verb, names, carries):
+        code, _, err = self.offline(verb, *names)
+        if code:
+            raise DBusError("org.freedesktop.DBus.Error.Failed", err)
+        self.signal("UnitFilesChanged", None, ())
+        body = [("symlink", "", "")] if err else []
+        self.reply(msg, "ba(sss)" if carries else "a(sss)", (True, body) if carries else (body,))
+        self.in_thread(self.units.daemon_reload)
+
+    def do_EnableUnitFiles(self, msg, names, runtime, force):
+        self.files(msg, "enable", names, True)
+
+    def do_DisableUnitFiles(self, msg, names, runtime):
+        self.files(msg, "disable", names, False)
+
+    def do_MaskUnitFiles(self, msg, names, runtime, force):
+        self.files(msg, "mask", names, False)
+
+    def do_UnmaskUnitFiles(self, msg, names, runtime):
+        self.files(msg, "unmask", names, False)
+
+    def do_Reload(self, msg):
+        self.in_thread(self.units.daemon_reload, lambda e: self.fail(msg, "org.freedesktop.DBus.Error.Failed", str(e)) if e else self.reply(msg))
+
+    do_Reexecute = do_Reload
+
+    def do_ResetFailedUnit(self, msg, name):
+        if self.units.state(name)["ActiveState"] == "failed" and os.path.exists(f"{RUN}/state/{name}"):
+            os.unlink(f"{RUN}/state/{name}")
+        self.reply(msg)
+
+    def freeze(self, msg, name, on):
+        """systemd-sleep freezes user.slice, so that nothing of the user runs while the machine goes to sleep."""
+        if name.endswith(".slice"):
+            path = self.units.cgroup_of(name)
+        elif name in self.scopes:
+            path = self.scopes[name]["path"]
+        else:
+            n = self.exists(name)
+            path = n and self.units.state(n)["ControlGroup"]
+        if not path or not os.path.isdir(CGROUP + path):
+            raise unknown(name)
+
+        def work():
+            cg_write(path, "cgroup.freeze", int(on))
+            end = time.monotonic() + 20
+            while f"frozen {int(on)}" not in read(f"{CGROUP}{path}/cgroup.events"):
+                if time.monotonic() > end:
+                    cg_write(path, "cgroup.freeze", 0)
+                    raise ControlError(f"{name} did not {'freeze' if on else 'thaw'} in time")
+                time.sleep(0.01)
+        self.in_thread(work, lambda e: self.fail(msg, "org.freedesktop.DBus.Error.Failed", str(e)) if e else self.reply(msg))
+
+    def do_FreezeUnit(self, msg, name):
+        self.freeze(msg, name, True)
+
+    def do_ThawUnit(self, msg, name):
+        self.freeze(msg, name, False)
+
+    def do_KillUnit(self, msg, name, whom, sig):
+        n = self.exists(name)
+        if n is None:
+            raise unknown(name)
+        s = self.units.state(n)
+        pids = [int(s["MainPID"])] if whom == "main" else cg_pids(s["ControlGroup"]) if s["ControlGroup"] else []
+        for p in pids:
+            try:
+                if p > 1:
+                    os.kill(p, sig)
+            except ProcessLookupError:
+                pass
+        self.reply(msg)
+
+    def do_SetUnitProperties(self, msg, name, runtime, props):
+        full = control.full_name(name)
+        path = self.units.cgroup_of(full) if full.endswith((".slice", ".scope")) else self.units.state(full)["ControlGroup"]
+        if path:
+            if full.endswith(".slice"):
+                cg_make(path)
+            cg_apply(path, [(k, v[1]) for k, v in props])
+        self.reply(msg)
+
+    # ---- transient units
+
+    def do_StartTransientUnit(self, msg, name, mode, props, aux):
+        values = {}
+        for k, (sig, v) in props:
+            values.setdefault(k, []).append(v)
+        if name.endswith(".slice"):
+            path = self.units.cgroup_of(name)
+            cg_make(path)
+            cg_apply(path, [(k, v) for k, (_, v) in props])
+            number, job = self.new_job()
+            self.reply(msg, "o", (job,))
+            return self.job_removed(number, name, "done")
+        if name.endswith(".service"):
+            return self.transient_service(msg, name, values)
+        if not name.endswith(".scope"):
+            raise DBusError("org.freedesktop.DBus.Error.NotSupported", f"Transient {name.rpartition('.')[2]} units are not supported under dinit")
+        if name in self.scopes:
+            raise DBusError("UnitExists", f"Unit {name} was already loaded")
+        pids = [p for v in values.get("PIDs", []) for p in v]
+        for v in values.get("PIDFDs", []):
+            for fd in v:
+                raw = fd.fileno() if hasattr(fd, "fileno") else fd
+                m = re.search(r"^Pid:\s*(-?\d+)", read(f"/proc/self/fdinfo/{raw}"), re.M)
+                if m and int(m[1]) > 0:
+                    pids.append(int(m[1]))
+        if not pids:
+            raise DBusError("org.freedesktop.DBus.Error.InvalidArgs", "A scope needs at least one process")
+        # Without CAP_SYS_PTRACE-like rights a caller must not move others' processes; polkit has let it through here.
+        slice_ = values.get("Slice", ["system.slice"])[-1]
+        path = f"{self.units.cgroup_of(slice_)}/{name}".replace("//", "/")
+        cg_make(path)
+        cg_apply(path, [(k, v) for k, (_, v) in props])
+        for p in pids:
+            if not cg_write(path, "cgroup.procs", p):
+                os.rmdir(CGROUP + path)
+                raise DBusError("org.freedesktop.DBus.Error.Failed", f"Could not move process {p} into {name}")
+        if values.get("Delegate", [False])[-1]:
+            uid = (values.get("User") or [self.uids.get(msg.header.fields.get(HeaderFields.sender), 0)])[-1]
+            uid = uid if isinstance(uid, int) else 0
+            for f in ("", "/cgroup.procs", "/cgroup.subtree_control", "/cgroup.threads"):
+                os.chown(CGROUP + path + f, uid, -1)
+        self.scopes[name] = {"path": path, "hup": values.get("SendSIGHUP", [False])[-1], "stop": min(values.get("TimeoutStopUSec", [90_000_000])[-1], 90_000_000) / 1e6}
+        with open(f"{RUN}/scopes/{name}", "w") as f:
+            f.write(path + "\n")
+        number, job = self.new_job()
+        self.signal("UnitNew", "so", (name, unit_path(name)))
+        self.reply(msg, "o", (job,))
+        self.job_removed(number, name, "done")
+
+    def scope_gone(self, name):
+        s = self.scopes.pop(name, None)
+        if not s:
+            return
+        for base, _, _ in os.walk(CGROUP + s["path"], topdown=False):
+            try:
+                os.rmdir(base)
+            except OSError:
+                pass
+        try:
+            os.unlink(f"{RUN}/scopes/{name}")
+        except OSError:
+            pass
+        self.known.pop(name, None)
+        self.signal("PropertiesChanged", "sa{sv}as", (UNIT, {"ActiveState": ("s", "inactive"), "SubState": ("s", "dead")}, []),
+                    path=unit_path(name), iface="org.freedesktop.DBus.Properties")
+        self.signal("UnitRemoved", "so", (name, unit_path(name)))
+
+    def stop_scope(self, msg, name):
+        number, job = self.new_job()
+        self.reply(msg, "o", (job,))
+        s = self.scopes[name]
+        path = s["path"]
+
+        def work():
+            for sig in (signal.SIGTERM, signal.SIGCONT, *((signal.SIGHUP,) if s.get("hup") else ())):
+                for p in cg_pids(path):
+                    try:
+                        os.kill(p, sig)
+                    except ProcessLookupError:
+                        pass
+            end = time.monotonic() + s.get("stop", 15)
+            while cg_pids(path) and time.monotonic() < end:
+                time.sleep(0.05)
+            if cg_pids(path):
+                cg_write(path, "cgroup.kill", 1)
+                time.sleep(0.1)
+
+        def after(_):
+            self.scope_gone(name)
+            self.job_removed(number, name, "done")
+        self.in_thread(work, after)
+
+    def abandon(self, msg, name):
+        if name not in self.scopes:
+            raise unknown(name)
+        self.reply(msg)
+
+    def stop_slice(self, name):
+        for base, _, _ in os.walk(CGROUP + self.units.cgroup_of(name), topdown=False):
+            try:
+                os.rmdir(base)
+            except OSError:
+                pass
+
+    def check_scopes(self):
+        for name, s in list(self.scopes.items()):
+            if "populated 0" in read(f"{CGROUP}{s['path']}/cgroup.events", "populated 0"):
+                self.scope_gone(name)
+
+    def transient_service(self, msg, name, values):
+        """What systemd-run sends, written out as a unit file. A property without a translation is an error."""
+        section = {"Unit": [], "Service": []}
+
+        def text(v):
+            return str(v).replace("\\", "\\\\").replace("\n", "\\n").replace("%", "%%")
+
+        def word(v):
+            return '"' + text(v).replace('"', '\\"').replace("$", "$$") + '"'
+        yes = {True: "yes", False: "no"}
+        for k, all_ in values.items():
+            for v in all_:
+                if k in ("Description", "SourcePath"):
+                    section["Unit"].append(f"{k}={text(v)}")
+                elif k in ("After", "Before", "Wants", "Requires", "BindsTo", "PartOf", "Conflicts"):
+                    section["Unit"].append(f"{k}={' '.join(v)}")
+                elif k in ("ExecStart", "ExecStartPre", "ExecStartPost", "ExecStop", "ExecStopPost", "ExecReload"):
+                    for path, argv, ignore in v:
+                        section["Service"].append(f"{k}={'-' if ignore else ''}{'@' if argv[0] != path else ''}{word(path)} "
+                                                  + " ".join(word(a) for a in (argv if argv[0] != path else argv[1:])))
+                elif k in ("Type", "User", "Group", "WorkingDirectory", "Restart", "KillMode", "Slice", "BusName", "SyslogIdentifier",
+                           "ProtectSystem", "ProtectHome", "StandardOutput", "StandardError", "StandardInput"):
+                    section["Service"].append(f"{k}={text(v)}")
+                elif k in ("RemainAfterExit", "NoNewPrivileges", "PrivateTmp", "PrivateDevices", "PrivateNetwork", "DynamicUser", "Delegate", "SendSIGHUP"):
+                    section["Service"].append(f"{k}={yes[bool(v)]}")
+                elif k == "Environment":
+                    section["Service"] += ["Environment=" + '"' + text(e).replace('"', '\\"') + '"' for e in v]
+                elif k in ("RestartUSec", "TimeoutStartUSec", "TimeoutStopUSec", "RuntimeMaxUSec"):
+                    section["Service"].append(f"{k.replace('USec', 'Sec')}={'infinity' if v == (1 << 64) - 1 else f'{v}us'}")
+                elif k in ("MemoryMax", "MemoryHigh", "TasksMax", "CPUWeight", "IOWeight", "Nice", "OOMScoreAdjust"):
+                    section["Service"].append(f"{k}={'infinity' if v == (1 << 64) - 1 else v}")
+                elif k in ("AddRef", "CollectMode", "RootDirectoryStartOnly"):
+                    pass
+                else:
+                    raise DBusError("org.freedesktop.DBus.Error.PropertyReadOnly", f"Property {k} of a transient service is not supported under dinit")
+        if self.units.resolve(name) and self.units.state(name)["ActiveState"] not in ("inactive", "failed"):
+            raise DBusError("UnitExists", f"Unit {name} was already loaded")
+        os.makedirs(TRANSIENT, exist_ok=True)
+        with open(f"{TRANSIENT}/{name}", "w") as f:
+            f.write("".join(f"[{s}]\n" + "".join(line + "\n" for line in lines) + "\n" for s, lines in section.items()))
+
+        def then(error):
+            if error:
+                return self.fail(msg, "org.freedesktop.DBus.Error.Failed", str(error))
+            self.guard(msg, lambda: self.run_job(msg, "start", self.units.need(name)))
+        self.in_thread(lambda: self.units.generate("units"), then)
+
+    # ---- properties
+
+    def unit_props(self, name):
+        s, u = self.units.state(name), self.units.units.get(name, {})
+        loaded = bool(u) or name in self.scopes or (name.endswith(".slice") and s["ActiveState"] == "active")
+
+        def t(k):
+            return "t", int(s.get(k, 0) or 0)
+        p = {"Id": ("s", name), "Names": ("as", u.get("names", [name])), "Description": ("s", u.get("description", name)),
+             "LoadState": ("s", "loaded" if loaded else "not-found"), "ActiveState": ("s", s["ActiveState"]), "SubState": ("s", s["SubState"]),
+             "FragmentPath": ("s", u.get("path") or ""), "SourcePath": ("s", ""), "DropInPaths": ("as", u.get("dropins", [])), "Following": ("s", ""),
+             "Job": ("(uo)", (0, "/")), "CanStart": ("b", bool(u) and not u.get("refused")), "CanStop": ("b", loaded), "CanReload": ("b", bool(u) and self.units.can_reload(name)),
+             "NeedDaemonReload": ("b", False), "ConditionResult": ("b", s["ConditionResult"] == "yes"), "Transient": ("b", not u.get("path")),
+             "StateChangeTimestamp": t("StateChangeTimestamp"), "ActiveEnterTimestamp": t("ActiveEnterTimestamp"),
+             "Requires": ("as", [k for k, v in u.get("edges", {}).items() if v >= 3]), "Wants": ("as", [k for k, v in u.get("edges", {}).items() if v == 2]),
+             "After": ("as", list(u.get("edges", {}))), "TriggeredBy": ("as", [k for k, v in self.units.units.items() if v.get("triggers") == name]),
+             "InvocationID": ("ay", bytes.fromhex(s["InvocationID"] or ""))}
+        kind = {"ControlGroup": ("s", s["ControlGroup"]), "MainPID": ("u", int(s["MainPID"])), "Result": ("s", s["Result"]),
+                "ExecMainStatus": ("i", int(s["ExecMainStatus"])), "ExecMainCode": ("i", int(s["ExecMainCode"])), "NRestarts": ("u", int(s["NRestarts"])),
+                "StatusText": ("s", s["StatusText"]), "Slice": ("s", u.get("slice", "")), "Type": ("s", "simple"),
+                "ExecMainStartTimestamp": t("ExecMainStartTimestamp"), "ExecMainExitTimestamp": t("ExecMainExitTimestamp"), "RemainAfterExit": ("b", u.get("persistent", False))}
+        return p, kind
+
+    def manager_props(self):
+        failed = sum(self.units.state(n)["ActiveState"] == "failed" for n in self.units.units)
+        state = "starting" if not os.path.exists(f"{RUN}/booted") else "degraded" if failed else "running"
+        return {"Version": ("s", VERSION), "Features": ("s", ""), "Virtualization": ("s", "" if read(f"{RUN}/virt").startswith("none") else read(f"{RUN}/virt").split(" ")[0]),
+                "Architecture": ("s", os.uname().machine.replace("_", "-")), "Tainted": ("s", "dinit"), "SystemState": ("s", state), "NFailedUnits": ("u", failed),
+                "NNames": ("u", len(self.units.units)), "NJobs": ("u", 0), "Environment": ("as", ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"]),
+                "ControlGroup": ("s", ""), "DefaultTimeoutStartUSec": ("t", 90_000_000), "DefaultTimeoutStopUSec": ("t", 90_000_000), "ServiceWatchdogs": ("b", True),
+                "ShowStatus": ("b", False), "UnitPath": ("as", ["/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system"]), "Progress": ("d", 1.0)}
+
+    def properties(self, msg, member, path):
+        iface = msg.body[0]
+        if path.startswith(f"{PATH}/unit/"):
+            name = path_unit(path)
+            name = self.exists(name) or name
+            unit, kind = self.unit_props(name)
+            props = unit if iface == UNIT else kind if iface else {**unit, **kind}
+        elif path.startswith(f"{PATH}/job/"):
+            props = {"State": ("s", "running")}
+        else:
+            props = self.manager_props()
+        if member == "GetAll":
+            return self.reply(msg, "a{sv}", (props,))
+        if member == "Get":
+            if msg.body[1] not in props:
+                raise DBusError("org.freedesktop.DBus.Error.UnknownProperty", f"Unknown property {msg.body[1]}")
+            return self.reply(msg, "v", (props[msg.body[1]],))
+        raise DBusError("org.freedesktop.DBus.Error.PropertyReadOnly", "Properties cannot be set")
+
+    # ---- main loop
+
+    def start(self, name, why):
+        """Start a unit for a timer, a path or a device."""
+        def work():
+            n = self.units.resolve(name, create=True)
+            if n is None:
+                raise ControlError(f"Unit {name} not found.", 5)
+            if not self.units.active(n):
+                self.units.start(n)
+        self.in_thread(work, lambda e: log(4, f"{why}: {e}") if e else self.changed(name))
+
+    def run(self):
+        r = None
+        self.conn.send_and_get_reply(new_method_call(BUS, "AddMatch", "s", ("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged'",)))
+        r = self.conn.send_and_get_reply(new_method_call(BUS, "RequestName", "su", (NAME, 4 | 2)))
+        if r.body[0] not in (1, 4):
+            raise SystemExit(f"could not own {NAME}: {r.body}")
+        timers, paths, devices = Timers(self), Paths(self), Devices(self)
+        private = listen_private()
+        self.signal("Reloading", "b", (False,))
+        notify("READY=1")
+        poll = select.poll()
+        poll.register(self.conn.sock, select.POLLIN)
+        poll.register(self.wake_r, select.POLLIN)
+        poll.register(paths.fd, select.POLLIN)
+        poll.register(private, select.POLLIN)
+        if devices.fd is not None:
+            poll.register(devices.fd, select.POLLIN)
+        reloaded, last_scopes = self.stamp(), 0
+        while True:
+            # sessions end without telling anybody; everything else wakes us up
+            limit = min(timers.next_in(), 2.0 if self.scopes else 30.0, 5.0)
+            got = {fd for fd, _ in poll.poll(max(limit, 0.01) * 1000)}
+            if self.conn.sock.fileno() in got:
+                self.drain()
+            if private.fileno() in got:
+                peer = Peer(private.accept()[0])
+                self.peers[peer.sock.fileno()] = peer
+                poll.register(peer.sock, select.POLLIN)
+            for fd in got & set(self.peers):
+                peer = self.peers[fd]
+                messages = peer.receive()
+                for msg in messages or ():
+                    msg.peer = peer
+                    self.on_message(msg)
+                if messages is None:
+                    poll.unregister(fd)
+                    del self.peers[fd]
+                    peer.sock.close()
+            if self.wake_r in got:
+                os.read(self.wake_r, 4096)
+            while not self.done.empty():
+                self.done.get()()
+            if paths.fd in got:
+                paths.on_events()
+            if devices.fd in got:
+                devices.on_events()
+            if time.monotonic() - last_scopes > 1:
+                last_scopes = time.monotonic()
+                self.check_scopes()
+                paths.refresh()
+                timers.refresh()
+            if self.stamp() != reloaded:
+                reloaded = self.stamp()
+                self.units.load()
+                timers.refresh(True)
+                paths.refresh(True)
+                self.signal("Reloading", "b", (False,))
+            timers.tick()
+
+    @staticmethod
+    def stamp():
+        try:
+            return os.stat(f"{RUN}/reloaded").st_mtime_ns
+        except OSError:
+            return 0
+
+    def drain(self):
+        """Every message that is there. The first read may bring several."""
+        while True:
+            try:
+                msg = self.conn.receive(timeout=0)
+            except TimeoutError:
+                return
+            except (ConnectionResetError, EOFError) as e:
+                raise SystemExit(f"lost the system bus: {e}") from None
+            self.on_message(msg)
+
+
+def listen_private():
+    """systemd-run and systemctl talk to the manager here when root runs them, without the bus."""
+    path = "/run/systemd/private"
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    old = os.umask(0o177)
+    s.bind(path)
+    os.umask(old)
+    s.listen(32)
+    return s
+
+
+class Peer:
+    """The server side of one D-Bus connection without a bus in between."""
+
+    def __init__(self, sock):
+        self.sock, self.parser, self.serial = sock, Parser(), 0
+        self.text, self.ready = b"", False
+        self.lock = threading.Lock()
+        sock.settimeout(5)
+
+    def send(self, msg):
+        with self.lock:
+            if not self.ready:
+                return
+            self.serial += 1
+            try:
+                self.sock.sendall(msg.serialise(serial=self.serial))
+            except OSError:
+                pass        # the main loop sees the end of the connection
+
+    def receive(self):
+        """Complete messages, or None when the other side is gone."""
+        try:
+            data, fds, _, _ = socket.recv_fds(self.sock, 1 << 16, 64)
+        except OSError:
+            return None
+        if not data:
+            return None
+        if not self.ready:
+            data = self.handshake(self.text + data)
+            if data is None:
+                return []
+        self.parser.add_data(data, [FileDescriptor(f) for f in fds])
+        out = []
+        while True:
+            msg = self.parser.get_next_message()
+            if msg is None:
+                return out
+            out.append(msg)
+
+    def handshake(self, data):
+        """SASL EXTERNAL: the permissions of the socket have let only root in. Returns what follows BEGIN."""
+        data = data.lstrip(b"\0")
+        while b"\r\n" in data:
+            line, data = data.split(b"\r\n", 1)
+            word = line.split(b" ")
+            if word[0] == b"BEGIN":
+                self.ready = True
+                return data
+            guid = read("/etc/machine-id").strip().encode() or b"0" * 32
+            answer = {b"AUTH": b"OK " + guid if len(word) > 2 else b"DATA", b"DATA": b"OK " + guid, b"NEGOTIATE_UNIX_FD": b"AGREE_UNIX_FD"}.get(word[0], b"ERROR")
+            self.sock.sendall(answer + b"\r\n")
+        self.text = data
+        return None
+
+
+OPEN = {"Subscribe", "Unsubscribe", "GetUnit", "LoadUnit", "GetUnitByPID", "ListUnits", "ListUnitsByNames", "ListUnitsByPatterns", "ListJobs", "GetUnitFileState",
+        "RefUnit", "UnrefUnit"}
+
+
+# ---------------------------------------------------------------- timers
+
+def next_calendar(specs, base):
+    """Seconds since the epoch of the first time any of the OnCalendar= expressions elapses after base."""
+    best = None
+    for spec in specs:
+        r = subprocess.run(["systemd-analyze", "calendar", f"--base-time=@{int(base)}", spec], capture_output=True, text=True, env={"LC_ALL": "C", "PATH": "/usr/bin", "TZ": "UTC"}
+                           if "UTC" in spec else {"LC_ALL": "C", "PATH": "/usr/bin"})
+        m = re.search(r"\(in UTC\): \w+ (\S+ \S+) UTC", r.stdout) or re.search(r"Next elapse: \w+ (\S+ \S+) UTC", r.stdout)
+        if m:
+            import calendar
+            t = calendar.timegm(time.strptime(m[1].split(".")[0], "%Y-%m-%d %H:%M:%S"))
+            best = t if best is None else min(best, t)
+    return best
+
+
+class Timers:
+    """Timer units that are active, which dinit shows by a file in watch/."""
+
+    def __init__(self, manager):
+        self.m = manager
+        self.timers = {}
+        os.makedirs(STAMPS, exist_ok=True)
+        self.refresh()
+
+    def refresh(self, force=False):
+        self.m.units.load() if force else None
+        try:
+            on = {n for n in os.listdir(f"{RUN}/watch") if n.endswith(".timer")}
+        except OSError:
+            on = set()
+        change = False
+        for n in list(self.timers):
+            if n not in on or force:
+                t = self.timers.pop(n)
+                change = True
+                if n in on:
+                    self.add(n, t)
+        for n in on - set(self.timers):
+            self.add(n)
+            change = True
+        if change:
+            self.save()
+
+    def add(self, name, old=None):
+        spec = self.m.units.units.get(name, {}).get("timer")
+        if not spec:
+            return
+        stamp = f"{STAMPS}/stamp-{name}"
+        last = None
+        if spec["persistent"]:      # the same stamp files as systemd's, so a switch does not lose or repeat a run
+            try:
+                last = os.stat(stamp).st_mtime
+            except OSError:
+                self.touch(stamp)
+        t = self.timers[name] = {"spec": spec, "since": (old or {}).get("since", time.monotonic()), "last": last or (old or {}).get("last"), "stamp": stamp,
+                                 "ran": (old or {}).get("ran"), "next": None, "wall": None}
+        self.plan(name, t, first=old is None)
+
+    @staticmethod
+    def touch(path):
+        with open(path, "a"):
+            os.utime(path)
+
+    def plan(self, name, t, first=False):
+        """Sets t['next'] (monotonic) and t['wall'] (for a calendar time, which follows the clock)."""
+        spec, now, uptime = t["spec"], time.time(), time.clock_gettime(time.CLOCK_BOOTTIME)
+        delay = random.uniform(0, spec["random"] / 1e6) if spec["random"] else 0
+        t["wall"] = t["next"] = None
+        if spec["calendar"]:
+            base = t["last"] if first and spec["persistent"] and t["last"] and t["last"] < now else now
+            n = next_calendar(spec["calendar"], base)
+            if n is not None:
+                t["wall"] = max(n, now if n < now else n) + delay
+        best = None
+        state = self.m.units.state(self.m.units.units[name]["triggers"])
+        for key, usec in spec["spans"]:
+            sec = usec / 1e6
+            if key in ("OnBootSec", "OnStartupSec"):
+                left = sec - uptime
+                if left < 0 and (not first or t["ran"]):
+                    continue
+                left = max(left, 0)
+            elif key == "OnActiveSec":
+                left = t["since"] + sec - time.monotonic()
+                if left < 0 and t["ran"]:
+                    continue
+            else:       # OnUnitActiveSec, OnUnitInactiveSec
+                at = int(state.get("ActiveEnterTimestamp" if key == "OnUnitActiveSec" else "ExecMainExitTimestamp") or 0) or int(state.get("ExecMainStartTimestamp") or 0)
+                if not at:
+                    continue
+                left = at / 1e6 + sec - now
+            left = max(left, 0) + delay
+            best = left if best is None else min(best, left)
+        if best is not None:
+            t["next"] = time.monotonic() + best
+
+    def left(self, t):
+        out = [t["next"] - time.monotonic()] if t["next"] is not None else []
+        if t["wall"] is not None:
+            out.append(t["wall"] - time.time())
+        return min(out) if out else None
+
+    def next_in(self):
+        left = [x for x in map(self.left, self.timers.values()) if x is not None]
+        return max(min(left), 0) if left else 3600
+
+    def tick(self):
+        hit = False
+        for name, t in self.timers.items():
+            left = self.left(t)
+            if left is None:        # OnUnitActiveSec= has something to count from only after the first run
+                if any(k.startswith("OnUnit") for k, _ in t["spec"]["spans"]) and t["ran"] and time.monotonic() - t["ran"] > 1:
+                    t["ran"] = time.monotonic()
+                    self.plan(name, t)
+                continue
+            if left > 0:
+                continue
+            hit = True
+            t["last"], t["ran"] = time.time(), time.monotonic()
+            if t["spec"]["persistent"]:
+                self.touch(t["stamp"])
+            self.m.start(self.m.units.units[name]["triggers"], name)
+            t["next"] = t["wall"] = None
+            if t["spec"]["calendar"] or not any(k.startswith("OnUnit") for k, _ in t["spec"]["spans"]):
+                self.plan(name, t)
+        if hit:
+            self.save()
+
+    def save(self):
+        out = {}
+        for n, t in self.timers.items():
+            left = self.left(t)
+            out[n] = {"next": int((time.time() + left) * 1e6) if left is not None else None, "last": int(t["last"] * 1e6) if t["last"] else None}
+        with open(f"{RUN}/.timers.json", "w") as f:
+            json.dump(out, f)
+        os.rename(f"{RUN}/.timers.json", f"{RUN}/timers.json")
+
+
+# ---------------------------------------------------------------- path units
+
+libc = ctypes.CDLL(None, use_errno=True)
+IN_ATTRIB, IN_CLOSE_WRITE, IN_MODIFY, IN_CREATE, IN_DELETE, IN_MOVED, IN_SELF = 4, 8, 2, 0x100, 0x200, 0xC0, 0x400 | 0x800
+
+
+class Paths:
+    def __init__(self, manager):
+        self.m = manager
+        self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.watches = {}       # descriptor: set of unit names
+        self.on = {}
+        self.refresh()
+
+    def refresh(self, force=False):
+        try:
+            on = {n for n in os.listdir(f"{RUN}/watch") if n.endswith(".path")}
+        except OSError:
+            on = set()
+        if on != set(self.on) or force:
+            for wd in self.watches:
+                libc.inotify_rm_watch(self.fd, wd)
+            self.watches = {}
+            new = on - set(self.on)
+            self.on = {n: self.m.units.units[n] for n in on if n in self.m.units.units}
+            for n in self.on:
+                self.watch(n)
+            for n in new & set(self.on):
+                self.check(n)
+        else:       # a level-triggered condition holds until the service has dealt with it
+            for n in self.on:
+                self.check(n)
+
+    def watch(self, name):
+        spec = self.on[name]["watch"]
+        for _, path in spec["paths"]:
+            if spec["mkdir"]:
+                os.makedirs(path, int(spec["mode"], 8), exist_ok=True)
+            fixed = path
+            while re.search(r"[*?\[]", fixed) or not os.path.exists(fixed):
+                fixed = os.path.dirname(fixed) or "/"
+            for p in {fixed, os.path.dirname(fixed) or "/"}:
+                wd = libc.inotify_add_watch(self.fd, os.fsencode(p), IN_ATTRIB | IN_CLOSE_WRITE | IN_MODIFY | IN_CREATE | IN_DELETE | IN_MOVED | IN_SELF)
+                if wd >= 0:
+                    self.watches.setdefault(wd, set()).add(name)
+
+    def check(self, name, event=None):
+        import glob
+        u = self.on[name]
+        spec = u["watch"]
+        for kind, path in spec["paths"]:
+            if kind == "PathExists":
+                hit = os.path.exists(path)
+            elif kind == "PathExistsGlob":
+                hit = bool(glob.glob(path))
+            elif kind == "DirectoryNotEmpty":
+                hit = os.path.isdir(path) and bool(os.listdir(path))
+            else:       # PathChanged, PathModified: only an event counts
+                hit = event is not None and (event[0] == path or os.path.dirname(event[0]) == path) and bool(
+                    event[1] & (IN_CLOSE_WRITE | IN_CREATE | IN_DELETE | IN_MOVED | IN_ATTRIB | IN_SELF | (IN_MODIFY if kind == "PathModified" else 0)))
+            if hit:
+                s = self.m.units.state(u["triggers"])
+                if s["ActiveState"] in ("inactive", "failed") and s["Result"] not in ("start-limit-hit", "refused"):
+                    self.m.start(u["triggers"], name)
+                return
+
+    def on_events(self):
+        hit = {}
+        try:
+            data = os.read(self.fd, 65536)
+        except BlockingIOError:
+            return
+        at = 0
+        while at < len(data):
+            wd, mask, _, n = struct.unpack_from("iIII", data, at)
+            file = data[at + 16:at + 16 + n].rstrip(b"\0").decode(errors="surrogateescape")
+            at += 16 + n
+            for name in self.watches.get(wd, ()):
+                hit.setdefault(name, []).append((wd, mask, file))
+        for name, events in hit.items():
+            if name not in self.on:
+                continue
+            spec = self.on[name]["watch"]
+            for wd, mask, file in events:
+                for _, path in spec["paths"]:
+                    if not file or os.path.basename(path) == file or os.path.isdir(path):
+                        self.check(name, (path, mask))
+            self.watch(name)        # a parent that was missing may be there now
+
+
+# ---------------------------------------------------------------- devices
+
+class Devices:
+    """SYSTEMD_WANTS= from udev rules."""
+
+    def __init__(self, manager):
+        self.m = manager
+        self.fd, self.buffer = None, ""
+        try:
+            self.proc = subprocess.Popen(["udevadm", "monitor", "--udev", "--property"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            return
+        self.fd = self.proc.stdout.fileno()
+        fcntl.fcntl(self.fd, fcntl.F_SETFL, os.O_NONBLOCK)
+        manager.in_thread(self.present)
+
+    def present(self):
+        """What was plugged in before we ran."""
+        r = subprocess.run(["udevadm", "info", "--export-db"], capture_output=True, text=True, errors="replace")
+        for block in r.stdout.split("\n\n"):
+            props = dict(line[3:].split("=", 1) for line in block.splitlines() if line.startswith("E: ") and "=" in line)
+            self.m.later(lambda props=props: self.device({"ACTION": "add", **props}))
+
+    def on_events(self):
+        try:
+            data = os.read(self.fd, 1 << 16)
+        except BlockingIOError:
+            return
+        self.buffer += data.decode(errors="replace")
+        *blocks, self.buffer = self.buffer.split("\n\n")
+        for b in blocks:
+            self.device(dict(line.split("=", 1) for line in b.splitlines() if "=" in line))
+
+    def device(self, p):
+        if p.get("ACTION") not in ("add", "change") or "systemd" not in p.get("TAGS", "") or p.get("SYSTEMD_READY") == "0":
+            return
+        if p["ACTION"] == "change" and p.get("SUBSYSTEM") != "block":
+            return
+        for name in p.get("SYSTEMD_WANTS", "").split():
+            if "@" in name and name.split("@")[1].startswith("."):
+                from unitlib.unitfile import escape_path
+                name = name.replace("@.", f"@{escape_path('/sys' + p.get('DEVPATH', ''))}.")
+            self.m.start(name, p.get("DEVNAME", p.get("DEVPATH", "device")))
+
+
+INTROSPECT = f"""<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node><interface name="{MANAGER}">
+<method name="StartUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="StopUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="RestartUnit"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="GetUnit"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<method name="LoadUnit"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
+<signal name="JobRemoved"><arg type="u"/><arg type="o"/><arg type="s"/><arg type="s"/></signal>
+</interface></node>"""
+VERSION = (subprocess.run(["systemd-detect-virt", "--version"], capture_output=True, text=True).stdout.split() or ["", "0"])[1]
+
+
+def notify(text):
+    path = os.environ.get("NOTIFY_SOCKET")
+    if path:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(text.encode(), path)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    Manager().run()

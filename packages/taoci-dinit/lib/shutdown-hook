@@ -1,0 +1,8 @@
+#!/bin/sh
+# dinit runs this after the last process is gone, before it unmounts. systemd's hooks get the argument they expect.
+export PATH=/usr/sbin:/usr/bin
+how=
+[ -r /run/taoci-dinit/shutting-down ] && read -r how </run/taoci-dinit/shutting-down
+case $1 in *r*) : "${how:=reboot}" ;; *) : "${how:=poweroff}" ;; esac
+for h in /usr/lib/systemd/system-shutdown/*; do [ -x "$h" ] && "$h" "$how"; done
+exit 1      # 'not done': dinit goes on with swapoff and umount

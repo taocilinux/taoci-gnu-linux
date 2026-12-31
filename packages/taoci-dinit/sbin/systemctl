@@ -1,0 +1,515 @@
+#!/usr/bin/python3 -IB
+"""systemctl for a system that dinit runs. Knows the commands people and packages use, hands everything about unit
+files and the user manager to systemd's own systemctl, and says so when something has no equivalent."""
+import fnmatch
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/taoci-dinit")
+from unitlib import control  # noqa: E402
+from unitlib.control import REAL_SYSTEMCTL, RUN, ControlError, Units, dinitctl, full_name, read  # noqa: E402
+
+FILES = {"enable", "disable", "reenable", "preset", "preset-all", "mask", "unmask", "link", "is-enabled", "list-unit-files", "cat", "get-default",
+         "set-default", "edit", "add-wants", "add-requires", "revert", "help"}
+RELOADS = FILES - {"is-enabled", "list-unit-files", "cat", "get-default", "help"}
+POWER = {"poweroff": "poweroff", "reboot": "reboot", "halt": "halt", "kexec": "kexec"}
+SLEEP = {"suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate", "sleep"}
+ALIAS = {"condrestart": "try-restart", "force-reload": "reload-or-restart", "condreload": "try-reload-or-restart",
+         "condstop": "stop", "daemon-reexec": "daemon-reload", "is-failed": "is-failed"}
+VALUED = {"-t": "type", "--type": "type", "--state": "state", "-p": "property", "--property": "property", "-P": "value_of", "-s": "signal",
+          "--signal": "signal", "--kill-whom": "whom", "--kill-who": "whom", "--kill-value": None, "-n": "lines", "--lines": "lines", "-o": "output",
+          "--output": "output", "--job-mode": "mode", "-H": "host", "--host": "host", "-M": "machine", "--machine": "machine", "--root": "root",
+          "--image": "root", "--preset-mode": None, "--message": None, "--what": "what", "--when": "when", "--timestamp": None, "--check-inhibitors": None,
+          "--legend": "legend", "--drop-in": None, "-C": "host", "--capsule": "host", "--reboot-argument": None, "--boot-loader-entry": None,
+          "--boot-loader-menu": None}
+GOOD, BAD, DIM, OFF = ("\033[0;1;32m", "\033[0;1;31m", "\033[0;38;5;245m", "\033[0m") if sys.stdout.isatty() and "NO_COLOR" not in os.environ else ("",) * 4
+
+
+def real(argv, offline=False):
+    env = dict(os.environ)
+    if offline:
+        env["SYSTEMD_OFFLINE"] = "1"
+    sys.stdout.flush()
+    if offline:
+        return subprocess.run([REAL_SYSTEMCTL, *argv], env=env).returncode
+    os.execve(REAL_SYSTEMCTL, ["systemctl", *argv], env)
+
+
+class Options:
+    def __init__(self, argv):
+        self.type = self.state = self.property = self.value_of = self.signal = self.whom = self.lines = self.output = self.mode = None
+        self.host = self.machine = self.root = self.what = self.when = self.legend = None
+        self.words, self.flags = [], set()
+        it = iter(argv)
+        for a in it:
+            if a == "--":
+                self.words += it
+            elif a.startswith("--") and "=" in a:
+                k, v = a.split("=", 1)
+                self.put(k, v)
+            elif a in VALUED:
+                self.put(a, next(it, ""))
+            elif re.match(r"-[tpPsnoHM].", a) and not a.startswith("--"):
+                self.put(a[:2], a[2:].removeprefix("="))
+            elif a.startswith("--"):
+                self.flags.add(a)
+            elif a.startswith("-") and len(a) > 1:
+                for c in a[1:]:
+                    long = {"q": "--quiet", "f": "--force", "a": "--all", "l": "--full", "i": "--ignore-inhibitors", "r": "--recursive", "T": "--show-transaction"}.get(c)
+                    if long == "--force" and long in self.flags:
+                        self.flags.add("--force2")
+                    self.flags.add(long or "-" + c)
+            else:
+                self.words.append(a)
+        self.force2 = "--force2" in self.flags or argv.count("--force") > 1
+        self.quiet, self.wait = "--quiet" in self.flags, "--no-block" not in self.flags
+
+    def put(self, k, v):
+        name = VALUED.get(k, k)
+        if name in ("type", "state", "property"):
+            setattr(self, name, (getattr(self, name) or []) + v.split(","))
+        elif name and not name.startswith("-"):
+            setattr(self, name, v)
+        elif k in ("--now", "--quiet", "--user", "--failed", "--all"):
+            self.flags.add(k)
+
+
+def match(units, patterns, active_only=False):
+    out = []
+    for p in patterns:
+        if any(c in p for c in "*?["):
+            p = p if "." in p.rsplit("]", 1)[-1] or p.endswith("*") else p + ".service"
+            out += [n for n in sorted(units.units) if fnmatch.fnmatch(n, p) and (not active_only or units.active(n))]
+        elif full_name(p).endswith((".scope", ".slice")):
+            out.append(full_name(p))
+        else:
+            out.append(units.need(p))
+    return list(dict.fromkeys(out))
+
+
+def over_bus(verb, names):
+    """Not root: ask taoci-managerd, which asks polkit."""
+    method = {"start": "StartUnit", "stop": "StopUnit", "restart": "RestartUnit", "try-restart": "TryRestartUnit", "reload": "ReloadUnit",
+              "reload-or-restart": "ReloadOrRestartUnit", "try-reload-or-restart": "ReloadOrTryRestartUnit"}.get(verb)
+    if method is None:
+        raise ControlError(f"'{verb}' needs root.", 4)
+    code = 0
+    for n in names:
+        r = subprocess.run(["busctl", "--system", "-q", "--allow-interactive-authorization=yes", "--timeout=120", "call", "org.freedesktop.systemd1",
+                            "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", method, "ss", full_name(n), "replace"])
+        code = code or r.returncode
+    return code
+
+
+def jobs(verb, o, units):
+    if not o.words:
+        raise ControlError("Too few arguments.")
+    if os.geteuid():
+        return over_bus(verb, o.words)
+    code = 0
+    for w in o.words:
+        try:
+            for n in match(units, [w], active_only=verb != "start"):
+                if n in ("poweroff.target", "reboot.target", "halt.target") and verb == "start":
+                    control.shutdown(n.split(".")[0])
+                if n.endswith((".scope", ".slice")):
+                    if verb != "stop":
+                        raise ControlError(f"{n} can only be stopped.")
+                    r = subprocess.run(["busctl", "--system", "-q", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                                        "org.freedesktop.systemd1.Manager", "StopUnit", "ss", n, "replace"])
+                    code = code or r.returncode
+                elif verb == "start":
+                    units.start(n, o.wait)
+                elif verb == "stop":
+                    units.stop(n, o.wait)
+                elif verb == "restart" or (verb == "try-restart" and units.active(n)):
+                    units.restart(n, o.wait)
+                elif verb == "reload":
+                    units.reload(n)
+                elif verb == "reload-or-restart" or (verb == "try-reload-or-restart" and units.active(n)):
+                    (units.reload if units.active(n) and units.can_reload(n) else units.restart)(n)
+        except ControlError as e:
+            # deb-systemd-invoke and friends restart things that may be masked
+            print(e if not o.quiet else "", file=sys.stderr)
+            code = e.code
+    return code
+
+
+def enablement(name):
+    r = subprocess.run([REAL_SYSTEMCTL, "is-enabled", name], env={**os.environ, "SYSTEMD_OFFLINE": "1"}, capture_output=True, text=True)
+    return r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+
+
+def when(usec):
+    t = int(usec or 0)
+    return time.strftime("%a %Y-%m-%d %H:%M:%S %Z", time.localtime(t / 1e6)) if t else ""
+
+
+def ago(usec):
+    s = int(time.time() - int(usec) / 1e6)
+    for n, unit in ((86400, "day"), (3600, "h"), (60, "min")):
+        if s >= n:
+            return f"{s // n}{' ' + unit + ('s' if s >= 2 * n else '') if unit == 'day' else unit} ago"
+    return f"{max(s, 0)}s ago"
+
+
+def status(o, units):
+    if not o.words:
+        listed = [n for n in units.units if units.state(n)["ActiveState"] == "failed"]
+        print(f"{GOOD if not listed else BAD}●{OFF} {os.uname().nodename}\n    State: {running(units)}\n    Units: {len(units.units)} known, "
+              f"{sum(units.active(n) for n in units.units)} active\n   Failed: {len(listed)} units\n     Init: dinit, units translated from systemd")
+        return 0
+    code = 0
+    for i, w in enumerate(o.words):
+        if w.isdigit():
+            cg = read(f"/proc/{w}/cgroup").strip().rpartition("/")[2]
+            w = cg or w
+        name = units.resolve(w, create=True) if not full_name(w).endswith((".scope", ".slice")) else full_name(w)
+        if name is None:
+            print(f"Unit {full_name(w)} could not be found.", file=sys.stderr)
+            code = 4
+            continue
+        u, s = units.units.get(name, {}), units.state(name)
+        a = s["ActiveState"]
+        if i:
+            print()
+        colour = GOOD if a in ("active", "reloading") else BAD if a == "failed" else ""
+        dot = "×" if a == "failed" else "●" if colour else "○"
+        print(f"{colour}{dot}{OFF if colour else ''} {name} - {u.get('description', name)}")
+        en = enablement(name) if u.get("path") else ""
+        print(f"     Loaded: {'loaded' if u.get('path') else 'transient'} ({u.get('path') or name}{'; ' + en if en else ''})")
+        if u.get("dropins"):
+            print("    Drop-In: " + "\n             ".join(u["dropins"]))
+        since = s.get("StateChangeTimestamp", "0")
+        result = f" (Result: {s['Result']})" if a == "failed" else ""
+        print(f"     Active: {colour}{a} ({s['SubState']}){OFF if colour else ''}{result}" + (f" since {when(since)}; {ago(since)}" if since != "0" else ""))
+        if s["ConditionResult"] == "no":
+            print("  Condition: not met, see the log")
+        if u.get("refused"):
+            print(f"    Refused: {u['refused']}")
+        if u.get("triggers"):
+            print(f"   Triggers: {u['triggers']}")
+        if s["MainPID"] != "0":
+            print(f"   Main PID: {s['MainPID']} ({read('/proc/' + s['MainPID'] + '/comm').strip() or 'exited'})")
+        elif s["ExecMainCode"] != "0":
+            print(f"    Process: status={s['ExecMainStatus']}")
+        if s["StatusText"]:
+            print(f"     Status: \"{s['StatusText']}\"")
+        pids = units.pids(name) if s["ControlGroup"] else []
+        if pids:
+            print(f"      Tasks: {len(pids)}\n     CGroup: {s['ControlGroup']}")
+            for p in sorted(pids)[:40]:
+                cmd = read(f"/proc/{p}/cmdline").replace("\0", " ").strip() or f"[{read(f'/proc/{p}/comm').strip()}]"
+                print(f"             {DIM}{'├' if p != max(pids) else '└'}─{p} {cmd[:160]}{OFF}")
+        if o.lines != "0":
+            sys.stdout.flush()
+            r = subprocess.run(["journalctl", "--no-pager", "-q", "-b", "-n", o.lines or "10", "-o", o.output or "short", "-u", name], capture_output=True, text=True)
+            if r.stdout:
+                print("\n" + r.stdout, end="")
+        if a not in ("active", "reloading"):
+            code = code or 3
+    return code
+
+
+def running(units):
+    if os.path.exists(f"{RUN}/shutting-down"):
+        return "stopping"
+    if not os.path.exists(f"{RUN}/booted"):
+        return "starting"
+    return "degraded" if any(units.state(n)["ActiveState"] == "failed" for n in units.units) else "running"
+
+
+def table(rows, head, o):
+    if head and "--no-legend" not in o.flags and o.legend != "no" and not o.quiet:
+        rows = [head, *rows]
+    if not rows:
+        return
+    w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
+    for r in rows:
+        print("  ".join([*(c.ljust(x) for c, x in zip(r, w)), r[-1]]).rstrip())
+
+
+def list_units(o, units):
+    states = [s for s in (o.state or [])] + (["failed"] if "--failed" in o.flags else [])
+    rows = []
+    for n in sorted(units.units):
+        s = units.state(n)
+        a, sub = s["ActiveState"], s["SubState"]
+        if o.type and n.rpartition(".")[2] not in o.type:
+            continue
+        if states and a not in states and sub not in states and "loaded" not in states:
+            continue
+        if not states and "--all" not in o.flags and a == "inactive":
+            continue
+        if o.words and not any(fnmatch.fnmatch(n, p if "." in p or "*" in p else p + ".service") for p in o.words):
+            continue
+        mark = "" if "--plain" in o.flags else "● " if a == "failed" else "  "
+        rows.append((mark + n, "loaded", a, sub, units.units[n]["description"]))
+    if o.output == "json":
+        print(json.dumps([dict(zip(("unit", "load", "active", "sub", "description"), (r[0].strip("● "), *r[1:]))) for r in rows]))
+        return 0
+    table(rows, ("" if "--plain" in o.flags else "  ") + "UNIT" and (("  UNIT" if "--plain" not in o.flags else "UNIT"), "LOAD", "ACTIVE", "SUB", "DESCRIPTION"), o)
+    if "--no-legend" not in o.flags and o.legend != "no" and not o.quiet:
+        print(f"\n{len(rows)} loaded units listed.")
+    return 0
+
+
+def list_timers(o, units):
+    data = json.loads(read(f"{RUN}/timers.json", "{}"))
+    rows = []
+    for n, t in sorted(data.items(), key=lambda x: x[1].get("next") or 9e18):
+        if not units.active(n) and "--all" not in o.flags:
+            continue
+        rows.append((when(t.get("next")) or "-", when(t.get("last")) or "-", n, units.units.get(n, {}).get("triggers", "")))
+    table(rows, ("NEXT", "LAST", "UNIT", "ACTIVATES"), o)
+    return 0
+
+
+def list_sockets(o, units):
+    rows = []
+    for n, u in sorted(units.units.items()):
+        if u["kind"] == "socket" and (units.active(n) or "--all" in o.flags):
+            for line in read(f"{RUN}/plans/{n}").splitlines():
+                if line.startswith("listen "):
+                    rows.append((line.split(" ", 2)[2], n, u.get("triggers", "")))
+    table(rows, ("LISTEN", "UNIT", "ACTIVATES"), o)
+    return 0
+
+
+def list_dependencies(o, units):
+    seen = set()
+
+    def walk(name, depth):
+        print("  " * depth + (("● " if units.active(name) else "○ ") if "--plain" not in o.flags and depth else "") + name)
+        if name in seen:
+            return
+        seen.add(name)
+        u = units.units.get(name)
+        if "--reverse" in o.flags:
+            below = [k for k, v in units.units.items() if v["edges"].get(name, 0) >= 2 or name in v["pulls"]]
+        else:
+            below = [k for k, s in u["edges"].items() if s >= 2] + u["pulls"] if u else []
+        for b in sorted(set(below)):
+            if depth == 0 or b.endswith(".target") or "--all" in o.flags:
+                walk(b, depth + 1)
+    for w in o.words or [read(f"{RUN}/target").strip() or "default.target"]:
+        walk(units.need(w), 0)
+    return 0
+
+
+def properties(name, units):
+    u = units.units.get(name)
+    s = units.state(name)
+    p = {"Id": name, "Names": " ".join(u["names"]) if u else name}
+    masked = control.Units.find_file(name)
+    p["LoadState"] = "loaded" if u or name.endswith((".slice", ".scope")) else "masked" if masked and os.path.realpath(masked) == "/dev/null" else "not-found"
+    p.update({k: s[k] for k in ("ActiveState", "SubState", "Result", "MainPID", "ExecMainStatus", "ExecMainCode", "ConditionResult", "NRestarts", "ControlGroup",
+                                "InvocationID", "StatusText")})
+    for k in ("ActiveEnterTimestamp", "StateChangeTimestamp", "ExecMainStartTimestamp", "ExecMainExitTimestamp"):
+        p[k] = when(s.get(k))
+    if not u:
+        return p
+    p.update(Description=u["description"], FragmentPath=u["path"] or "", DropInPaths=" ".join(u["dropins"]), Slice=u.get("slice", ""),
+             Requires=" ".join(k for k, v in u["edges"].items() if v >= 3), Wants=" ".join([*(k for k, v in u["edges"].items() if v == 2), *u["pulls"]]),
+             After=" ".join(u["edges"]), Conflicts=" ".join(u["conflicts"]), PartOf=" ".join(u["part_of"]), Triggers=u.get("triggers", ""),
+             TriggeredBy=" ".join(k for k, v in units.units.items() if v.get("triggers") == name), CanStart="no" if u["refused"] else "yes",
+             CanStop="yes", CanReload="yes" if units.can_reload(name) else "no", NeedDaemonReload="no", Job="0")
+    plan = {}
+    for line in read(f"{RUN}/plans/{name}").splitlines():
+        k, _, v = line.partition(" ")
+        plan.setdefault(k, v)
+    yes = {"0": "no", "1": "yes"}
+    p.update(Type=plan.get("type", ""), Restart=plan.get("restart", ""), User=plan.get("user", ""), Group=plan.get("group", ""), KillMode=plan.get("killmode", ""),
+             RemainAfterExit=yes.get(plan.get("remain"), "no"), PIDFile=plan.get("pidfile", ""), BusName=plan.get("busname", ""),
+             TasksCurrent=str(len(units.pids(name))), MemoryCurrent=read(f"{control.CGROUP}{s['ControlGroup']}/memory.current").strip() if s["ControlGroup"] else "[not set]")
+    return p
+
+
+def show(o, units):
+    want = [x for x in (o.property or [])] + (o.value_of.split(",") if o.value_of else [])
+    only = "--value" in o.flags or o.value_of
+    if not o.words:
+        boot = {"Version": "dinit (units translated from systemd)", "SystemState": running(units), "DefaultTarget": read(f"{RUN}/target").strip(),
+                "NFailedUnits": str(sum(units.state(n)["ActiveState"] == "failed" for n in units.units)), "Virtualization": read(f"{RUN}/virt", "none").split()[0]}
+        for k, v in boot.items():
+            if not want or k in want:
+                print(v if only else f"{k}={v}")
+        return 0
+    names = []
+    for w in o.words:
+        names += match(units, [w]) if any(c in w for c in "*?[") else [units.resolve(w, create=True) or full_name(w)]
+    for i, n in enumerate(names):
+        if i:
+            print()
+        p = properties(n, units)
+        if p["LoadState"] != "masked" and p["LoadState"] != "loaded" and "UnitFileState" in want:
+            p["UnitFileState"] = ""
+        if not want or "UnitFileState" in want:
+            p["UnitFileState"] = enablement(n) if p["LoadState"] != "not-found" else ""
+        for k in want or p:
+            if k in p:
+                print(p[k] if only else f"{k}={p[k]}")
+    return 0
+
+
+def kill(o, units):
+    sig = o.signal or "TERM"
+    num = int(sig) if sig.isdigit() else int(getattr(signal, "SIG" + sig.upper().removeprefix("SIG"), 0))
+    if not num:
+        raise ControlError(f"Unknown signal {sig}")
+    for n in match(units, o.words):
+        main = int(units.state(n)["MainPID"])
+        targets = [main] if o.whom == "main" else units.pids(n)
+        if not [t for t in targets if t]:
+            raise ControlError(f"No process to kill in {n}")
+        for p in targets:
+            try:
+                os.kill(p, num)
+            except ProcessLookupError:
+                pass
+    return 0
+
+
+def reset_failed(o, units):
+    for n in match(units, o.words) if o.words else [n for n in units.units if units.state(n)["ActiveState"] == "failed"]:
+        path = f"{RUN}/state/{n}"
+        if units.state(n)["ActiveState"] == "failed":
+            os.unlink(path)
+    return 0
+
+
+def files(verb, o, argv, units):
+    """Symlinks in /etc/systemd are shared with a boot under systemd, so systemd's own tool makes them."""
+    argv = [a for a in argv if a not in ("--now", "--no-block")]
+    code = real(argv, offline=True)
+    if verb in RELOADS and os.geteuid() == 0 and "--no-reload" not in o.flags and not o.root:
+        units.daemon_reload()
+        if "--now" in o.flags and not code:
+            for w in o.words[1:]:
+                n = units.resolve(w, create=True)
+                if verb in ("enable", "reenable") and n:
+                    units.start(n)
+                elif verb in ("disable", "mask"):
+                    n = n or full_name(w)
+                    if n in units.units:
+                        units.stop(n)
+                    else:       # masked: already gone from the graph, dinit still runs it
+                        from unitlib.translate import dinit_name
+                        dinitctl("stop", "--force", "--ignore-unstarted", dinit_name(n))
+    return code
+
+
+def power(verb, o):
+    if o.when or "--dry-run" in o.flags:
+        return real(sys.argv[1:])
+    if verb in SLEEP or os.geteuid():
+        return real([verb, *(["-i"] if "--ignore-inhibitors" in o.flags else [])])      # through logind, which comes back to taoci-managerd
+    control.shutdown(POWER[verb], 2 if o.force2 else 1)
+
+
+def as_shutdown(argv):
+    """shutdown(8): now is ours, a time goes to logind, which schedules it."""
+    how, times = "poweroff", []
+    for a in argv:
+        if a in ("-r", "--reboot"):
+            how = "reboot"
+        elif a in ("-H", "--halt"):
+            how = "halt"
+        elif a in ("-c", "--show", "-k") or a.startswith("--help"):
+            how = None
+        elif not a.startswith("-"):
+            times.append(a)
+    if how and times[:1] in (["now"], ["+0"]) and os.geteuid() == 0:
+        control.shutdown(how)
+    os.execv(REAL_SYSTEMCTL, ["shutdown", *argv])
+
+
+def main():
+    called = os.path.basename(os.environ.pop("TAOCI_CALLED_AS", sys.argv[0]))
+    argv = sys.argv[1:]
+    if called == "shutdown":
+        return as_shutdown(argv)
+    if called in POWER:
+        o = Options(argv)
+        if {"--help", "-w", "--wtmp-only"} & o.flags:
+            os.execv(REAL_SYSTEMCTL, [called, *argv])
+        verb = "reboot" if "--reboot" in o.flags else "halt" if "--halt" in o.flags or "-H" in o.flags else "poweroff" if "-p" in argv or "--poweroff" in o.flags else called
+        if os.geteuid():
+            os.execv(REAL_SYSTEMCTL, [called, *argv])
+        control.shutdown(verb, 2 if o.force2 else 1)
+    o = Options(argv)
+    if {"--user", "--global", "--version", "--help", "-h"} & o.flags or o.host or o.machine:
+        return real(argv)
+    verb = o.words.pop(0) if o.words else "list-units"
+    verb = ALIAS.get(verb, verb)
+    if o.root:
+        return real(argv)
+    if verb in POWER or verb in SLEEP:
+        return power(verb, o)
+    if verb in FILES:
+        o.words.insert(0, verb)
+        return files(verb, o, argv, None if verb not in RELOADS else Units())
+    units = Units()
+    if verb in ("start", "stop", "restart", "try-restart", "reload", "reload-or-restart", "try-reload-or-restart"):
+        return jobs(verb, o, units)
+    if verb in ("is-active", "is-failed"):
+        good = False
+        names = [units.resolve(w, create=False) or full_name(w) for w in o.words]
+        for n in names:
+            a = units.state(n)["ActiveState"]
+            good |= a in ("active", "reloading") if verb == "is-active" else a == "failed"
+            if not o.quiet:
+                print(a)
+        return 0 if good else 1 if verb == "is-failed" else 3 if any(n in units.units for n in names) else 4
+    if verb == "is-system-running":
+        while "--wait" in o.flags and running(units) == "starting":
+            time.sleep(0.2)
+        r = running(units)
+        if not o.quiet:
+            print(r)
+        return r != "running"
+    if verb == "daemon-reload":
+        if os.geteuid():
+            raise ControlError("'daemon-reload' needs root.", 4)
+        for w in units.daemon_reload():
+            print(f"{w}: new dependencies apply once it has been stopped", file=sys.stderr) if "--verbose" in o.flags else None
+        return 0
+    simple = {"status": status, "list-units": list_units, "list-timers": list_timers, "list-sockets": list_sockets, "list-dependencies": list_dependencies,
+              "show": show, "kill": kill, "reset-failed": reset_failed}
+    if verb in simple:
+        return simple[verb](o, units)
+    if verb == "list-jobs":
+        print("No jobs running." if os.path.exists(f"{RUN}/booted") else "Still booting, see 'dinitctl list'.")
+        return 0
+    if verb == "show-environment":
+        print(f"LANG={os.environ.get('LANG', 'C.UTF-8')}\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin")
+        return 0
+    if verb == "log-level":
+        return 0
+    if verb in ("rescue", "emergency", "default", "isolate"):
+        booted = read(f"{RUN}/target").strip()
+        want = o.words[0] if verb == "isolate" and o.words else "default.target"
+        want = units.resolve(want if "." in want else want + ".target")
+        if verb in ("default", "isolate") and booted in ("rescue.target", "emergency.target"):
+            # nothing but the shell runs yet, so there is nothing to stop and starting the target is all of it
+            units.start(want, wait="--no-block" not in o.flags)
+            return 0
+        raise ControlError(f"'{verb}' does not work under dinit, which cannot switch targets at run time. "
+                           "Boot with 'systemd.unit=rescue.target', or start and stop units one by one.")
+    raise ControlError(f"'{verb}' is not supported while dinit runs the system. Boot the 'systemd' entry of the boot menu if you need it.")
+
+
+try:
+    sys.exit(main() or 0)
+except ControlError as e:
+    print(e, file=sys.stderr)
+    sys.exit(e.code)
+except BrokenPipeError:
+    os.dup2(os.open("/dev/null", os.O_WRONLY), 1)
+except KeyboardInterrupt:
+    sys.exit(130)

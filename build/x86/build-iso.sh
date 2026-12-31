@@ -9,6 +9,7 @@
 #
 # Output: ./out/taoci-gnulinux-amd64[-light].iso and ./out/<iso>.sha256   (./out is relative to the repo root).
 # Environment: TAOCI_KERNEL_DEBS (dir with kernel/build-kernel.sh output, baked in instead of the Taoci archive's kernel),
+#   TAOCI_DINIT_DEBS (dir with packages/taoci-dinit/build-deb.sh output, instead of the archive's dinit packages),
 #   TAOCI_KERNEL=stock (Debian's kernel instead of the Taoci kernel), TAOCI_OUT (output dir), TAOCI_ISO_VARIANT=light (same as --light), TAOCI_DOCKER (docker command, default: docker)
 set -euo pipefail
 
@@ -21,7 +22,7 @@ for a in "$@"; do
     --keep-work) KEEP=1 ;;
     --no-cache) NOCACHE=1 ;;
     --in-container) INSIDE=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -51,6 +52,7 @@ if [ "$INSIDE" = 0 ]; then
     -v "$OUT":/out \
     -v "$VOL":/work \
     ${TAOCI_KERNEL_DEBS:+-v "$TAOCI_KERNEL_DEBS":/kernel-debs:ro -e TAOCI_KERNEL_DEBS=/kernel-debs} \
+    ${TAOCI_DINIT_DEBS:+-v "$TAOCI_DINIT_DEBS":/dinit-debs:ro -e TAOCI_DINIT_DEBS=/dinit-debs} \
     -e TAOCI_KERNEL="${TAOCI_KERNEL:-taoci}" \
     -e TAOCI_ISO_VARIANT="$([ "$LIGHT" = 1 ] && echo light)" -e TAOCI_KEEP="$KEEP" -e TAOCI_SQUASHFS_COMP -e TAOCI_SQUASHFS_LEVEL \
     taoci-builder bash /src/build/x86/build-iso.sh --in-container

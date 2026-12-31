@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -e /run/taoci-dinit/active ]; then
+    echo "taoci-dinit: dinit runs this system. Boot 'Taoci with systemd' from the boot menu first, then remove the package." >&2
+    exit 1
+fi

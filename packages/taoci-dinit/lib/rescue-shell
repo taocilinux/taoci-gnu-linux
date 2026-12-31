@@ -1,0 +1,8 @@
+#!/bin/sh
+# rescue-shell rescue|emergency: a root shell on the console. Leaving it continues to the normal system.
+# Root is locked on most Taoci installations, then sulogin only opens with SYSTEMD_SULOGIN_FORCE=1 (as under systemd:
+# systemd.setenv=SYSTEMD_SULOGIN_FORCE=1 on the kernel command line).
+printf 'You are in %s mode. "journalctl -xb" shows the log, "systemctl reboot" restarts, "exit" continues the start.\n' "$1"
+[ "${SYSTEMD_SULOGIN_FORCE:-}" = 1 ] && force=--force || force=
+/usr/sbin/sulogin $force
+systemctl --no-block default || { echo "Could not continue, opening the shell again."; sleep 2; exec "$0" "$1"; }

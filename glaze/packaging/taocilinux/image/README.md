@@ -26,7 +26,8 @@ The light image needs about 8 GB of free disk while it builds, the full one 16 G
 - `auto/config`: live-build options (forky, arm64, grub-efi, iso-hybrid, username `glaze`).
 - `config/package-lists/`: `taoci.list.chroot` (base apps, live bits, `glaze-desktop`, `taoci-apps`), `taoci-extra.list.chroot` (heavy apps, dropped by `--light`).
 - `config/hooks/normal/`: 0100 Firefox from Mozilla's repo, 0200 installs `taoci-base` and configures Flathub, 0300 sets the Plymouth theme,
-  0400 Calamares checks (modules present, YAML parses, `calamares -d` dry parse) and enables the live install hint.
+  0400 Calamares checks (modules present, YAML parses, `calamares -d` dry parse) and enables the live install hint,
+  0450 stops the build if [dinit](../../../../packages/taoci-dinit/README.md) cannot run a unit that the boot needs.
 - `arch/<arch>.list`: per-architecture packages (kernel, GRUB: `grub-efi-arm64`, or `grub-efi-amd64` + `grub-pc-bin`); `auto/config`
   copies the one for `TAOCI_ARCH` to `config/package-lists/arch.list.chroot`. `config/bootloaders/`: the three amd64/arm64 boot entries.
 - `config/includes.chroot/`: fastfetch, mimeapps, Qt theme env, tty1 autologin drop-in, `/etc/skel/.bash_profile` (starts the Glaze session on tty1). `stage.sh` builds the base packages from `../deb/` and stages the Plymouth theme. Glaze and the Taoci apps are installed from the Taoci archive, so a change to them must be published there before an image has it.

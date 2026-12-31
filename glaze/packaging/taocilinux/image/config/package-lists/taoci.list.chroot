@@ -76,7 +76,11 @@ curl
 live-boot
 live-config
 sudo
+# init: dinit runs the system from systemd's units (packages/taoci-dinit). systemd stays installed: udev, logind,
+# journald and the user manager come from it, and taoci.init=systemd on the kernel command line starts it as before.
 systemd-sysv
+dinit
+taoci-dinit
 sway
 foot
 seatd

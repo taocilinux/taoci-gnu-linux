@@ -1,0 +1,38 @@
+#!/bin/sh
+# generate boot TARGET | generate reload: run systemd's generators, then translate every unit.
+# The translator is told about instances that were asked for later, see /run/taoci-dinit/instances.
+export PATH=/usr/sbin:/usr/bin
+R=/run/taoci-dinit
+exec 9>$R/lock
+flock 9
+[ "$1" = boot ] && echo "$2" >$R/target
+read -r target <$R/target
+
+if [ "$1" != units ]; then
+    virt=$(systemd-detect-virt 2>/dev/null)
+    kind=vm
+    systemd-detect-virt -q --container && kind=container
+    [ "$virt" = none ] && kind=
+    echo "${virt:-none} $kind" >$R/virt
+    if [ "$1$kind" = bootvm ] && grep -aqs io.systemd.credential /sys/firmware/dmi/tables/DMI; then
+        /usr/lib/taoci-dinit/import-credentials 9>&- >/dev/kmsg 2>&1
+    fi
+    for d in generator generator.early generator.late; do rm -rf /run/systemd/$d; mkdir -p /run/systemd/$d; done
+    export SYSTEMD_SCOPE=system SYSTEMD_IN_INITRD=0 SYSTEMD_FIRST_BOOT=0
+    [ "$virt" = none ] || export SYSTEMD_VIRTUALIZATION="$kind:$virt"
+    [ -d /run/credentials/@system ] && export CREDENTIALS_DIRECTORY=/run/credentials/@system
+    cd /
+    done=" "
+    for dir in /run/systemd/system-generators /etc/systemd/system-generators /usr/local/lib/systemd/system-generators /usr/lib/systemd/system-generators; do
+        for g in "$dir"/*; do
+            name=${g##*/}
+            case $done in *" $name "*) continue ;; esac
+            done="$done$name "
+            [ -x "$g" ] && [ -f "$g" ] || continue     # a link to /dev/null masks one
+            timeout -k 2 20 "$g" /run/systemd/generator /run/systemd/generator.early /run/systemd/generator.late 9>&- >/dev/kmsg 2>&1 &
+        done
+    done
+    wait
+fi
+unset CREDENTIALS_DIRECTORY
+exec /usr/lib/taoci-dinit/unit2dinit --quiet --out $R --target "$target" --instances $R/instances 9>&-

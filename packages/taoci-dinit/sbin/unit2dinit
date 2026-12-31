@@ -1,0 +1,96 @@
+#!/usr/bin/python3
+"""Translate systemd units into dinit services and say what does not carry over.
+
+unit2dinit [--root DIR] --out DIR [--target UNIT] [UNIT...]   write services, plans, graph.json and report.json
+unit2dinit [--root DIR] --check [UNIT...|FILE.service...]     only print the report; exit 1 if a unit is refused"""
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+for lib in (os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."), "/usr/lib/taoci-dinit"):
+    if os.path.isdir(os.path.join(lib, "unitlib")):
+        sys.path.insert(0, lib)
+        break
+from unitlib.translate import Translator, translate_all, dinit_name  # noqa: E402
+
+
+def instances(a):
+    """Instances asked for before, and what logind starts for everybody who can log in, so that no login waits for us."""
+    found = []
+    if a.instances and os.path.exists(a.instances):
+        with open(a.instances) as f:
+            found += f.read().split()
+    try:
+        with open(os.path.join(a.root, "etc/passwd")) as f:
+            for line in f:
+                part = line.rstrip("\n").split(":")
+                if len(part) == 7 and part[2].isdigit() and (part[2] == "0" or 1000 <= int(part[2]) < 60000) and not part[6].endswith(("nologin", "false")):
+                    found += [f"user@{part[2]}.service", f"user-runtime-dir@{part[2]}.service"]
+    except OSError:
+        pass
+    return found
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", default="/")
+    p.add_argument("--out")
+    p.add_argument("--target")
+    p.add_argument("--instances", help="file with more template instances to include, one per line")
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--level", choices=("refused", "degraded", "hardening", "note"), default="hardening", help="least serious level to print")
+    p.add_argument("--quiet", action="store_true")
+    p.add_argument("--show", action="store_true", help="print the dinit service and the plan of each named unit")
+    p.add_argument("units", nargs="*")
+    a = p.parse_args()
+    if not a.check and not a.out and not a.show:
+        p.error("--out, --check or --show is needed")
+    # a path to a unit file: look it up in a directory that comes before the system's
+    names, tmp, extra = [], None, ()
+    for u in a.units:
+        if "/" in u:
+            tmp = tmp or tempfile.mkdtemp(prefix="unit2dinit-")
+            shutil.copy(u, tmp)
+            names.append(os.path.basename(u))
+        else:
+            names.append(u if "." in u else u + ".service")
+    if tmp:
+        extra = (os.path.relpath(tmp, a.root),)
+    try:
+        if a.out and not names:
+            t = translate_all(a.root, a.out, a.target, extra=instances(a))
+        else:
+            t = Translator(a.root, a.out, extra)
+            if not names:
+                from unitlib.unitfile import is_template
+                names = sorted(n for n in t.store.names() | t.store.linked() if not is_template(n))
+            t.collect(names)
+            t.settle()
+            if a.out:
+                t.write(a.target or names[0])
+    finally:
+        if tmp:
+            shutil.rmtree(tmp)
+    if a.show:
+        for n in names:
+            node = t.nodes.get(n)
+            if node is None:
+                print(f"{n}: not found or masked", file=sys.stderr)
+                return 1
+            print(f"### {dinit_name(node.name)}\n{t.service_text(node)}\n### plan\n" + "\n".join(node.plan) + "\n")
+    shown = ("refused", "degraded", "hardening", "note")
+    shown = shown[:shown.index(a.level) + 1]
+    entries = [r for r in t.sorted_report() if r["level"] in shown and (not a.units or r["unit"] in names)]
+    if not a.quiet:
+        for r in entries:
+            print(f"{r['level']}: {r['unit']}: {r['what']}: {r['why']}" + (f" ({r['where']})" if r["where"] else ""))
+    missing = [n for n in names if a.units and t.nodes.get(n) is None]
+    for n in missing:
+        print(f"{n}: not found or masked", file=sys.stderr)
+    return 1 if missing or (a.check and any(r["level"] == "refused" for r in entries)) else 0
+
+
+sys.exit(main())
