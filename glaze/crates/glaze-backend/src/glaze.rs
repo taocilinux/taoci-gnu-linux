@@ -251,6 +251,28 @@ impl Backend for GlazeBackend {
         )
     }
 
+    fn blur(&self) -> bool {
+        self.call("get-effects", json!({}))
+            .is_ok_and(|v| v.get("blur").and_then(Value::as_bool) == Some(true))
+    }
+
+    fn popup_style(&self, style: &str) {
+        // Without an answer it comes out like a menu.
+        let _ = self.call_ok("popup-style", json!({ "style": style }));
+    }
+
+    fn set_previews(
+        &self,
+        (w, h): (i32, i32),
+        rects: &[(String, i32, i32, i32, i32)],
+    ) -> Result<(), BackendError> {
+        let rects: Vec<Value> = rects
+            .iter()
+            .map(|(id, x, y, w, h)| json!({"id": id, "x": x, "y": y, "w": w, "h": h}))
+            .collect();
+        self.call_ok("set-previews", json!({ "w": w, "h": h, "rects": rects }))
+    }
+
     fn subscribe(&self) -> Result<Box<dyn EventSource>, BackendError> {
         transport::subscribe(&self.path)
     }

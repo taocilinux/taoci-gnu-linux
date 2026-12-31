@@ -28,7 +28,6 @@ use smithay::utils::{Logical, Point, Serial, SERIAL_COUNTER};
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 use tracing::info;
 
-use crate::anim::{AnimKind, RectF, WindowAnim};
 use crate::frame::{Button, Edges, FramePart};
 use crate::state::State;
 
@@ -185,7 +184,7 @@ pub fn process_input_event<B: InputBackend>(state: &mut State, event: InputEvent
 }
 
 pub(crate) fn swipe_begin(state: &mut State, fingers: u32) {
-    state.snap_panel = None;
+    crate::render::snap_ui::dismiss(state);
     state.overview_swipe =
         (fingers == 3 && !state.locked && state.overview_press.is_none()).then(Point::default);
 }
@@ -332,12 +331,9 @@ fn on_key<B: InputBackend>(state: &mut State, event: B::KeyboardKeyEvent) {
                     (sym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32,
                 ));
             }
-            if state.snap_panel.take().is_some() {
-                state.needs_redraw = true;
-                if sym == keysyms::KEY_Escape {
-                    state.suppressed_keys.push(keycode);
-                    return FilterResult::Intercept(KeyAction::Swallow);
-                }
+            if crate::render::snap_ui::dismiss(state) && sym == keysyms::KEY_Escape {
+                state.suppressed_keys.push(keycode);
+                return FilterResult::Intercept(KeyAction::Swallow);
             }
             // The Apple Mission Control action is KEY_SCALE (XKB XF86LaunchA).
             // Plain F3 stays available to clients.
@@ -503,13 +499,15 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
     let output = state.output.as_ref()?;
     let output_geo = state.space.output_geometry(output)?;
     let map = layer_map_for_output(output);
-    let layer_hit = |layers: &[Layer]| -> Option<Under> {
+    let popups = WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE;
+    let whole = [
+        popups,
+        WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+    ];
+    let layer_hit = |layers: &[Layer], kinds: &[WindowSurfaceType]| -> Option<Under> {
         for layer in layers {
             // A popover stays interactive above the transparent dismiss layer.
-            for kind in [
-                WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE,
-                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
-            ] {
+            for &kind in kinds {
                 for l in map.layers_on(*layer).rev() {
                     let Some(geo) = map.layer_geometry(l) else {
                         continue;
@@ -523,7 +521,10 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
         }
         None
     };
-    if let Some(hit) = layer_hit(&[Layer::Overlay, Layer::Top]) {
+    if let Some(hit) = layer_hit(&[Layer::Overlay, Layer::Top], &whole)
+        // The desktop's menus are above the windows, as they are drawn.
+        .or_else(|| layer_hit(&[Layer::Bottom, Layer::Background], &[popups]))
+    {
         return Some(hit);
     }
     // X11 menus and tooltips (override-redirect) sit above every window.
@@ -553,8 +554,8 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
             rest,
             &state.wm,
             state.resizing.as_ref(),
-            state.motion,
             now,
+            None,
         );
         let point = geometry.surface_point(pos, entry);
         let surface_at = |kind| {
@@ -579,7 +580,7 @@ pub fn under(state: &State, pos: Point<f64, Logical>) -> Option<Under> {
             return Some(Under::Frame(id.to_owned(), part));
         }
     }
-    layer_hit(&[Layer::Bottom, Layer::Background])
+    layer_hit(&[Layer::Bottom, Layer::Background], &whole)
 }
 
 // Called after `under` finds no input target. A client may exclude visible
@@ -617,8 +618,8 @@ fn empty_desktop_at(state: &State, pos: Point<f64, Logical>) -> bool {
             rest,
             &state.wm,
             state.resizing.as_ref(),
-            state.motion,
             now,
+            None,
         );
         geometry.frame_hit(pos, false).is_some()
             || entry
@@ -791,6 +792,13 @@ fn on_button<B: InputBackend>(state: &mut State, event: B::PointerButtonEvent) {
     }
 
     if button_state == ButtonState::Pressed && !pointer.is_grabbed() {
+        let pos = state.pointer_location;
+        state.shell_press = match under(state, pos) {
+            Some(Under::Surface(s, _)) if state.is_layer_surface(&root_surface(&s)) => {
+                Some((state.now(), (pos.x, pos.y)))
+            }
+            _ => None,
+        };
         match under(state, state.pointer_location) {
             Some(Under::Frame(id, part)) => {
                 state.activate_window(&id);
@@ -1090,11 +1098,14 @@ pub fn start_resize(state: &mut State, seat: &Seat<State>, id: &str, edges: Edge
     let Some(rest) = state.entry_for_id(id).and_then(|i| state.windows[i].rest) else {
         return;
     };
+    let (least, most) = state.size_limits(id);
     let grab = ResizeGrab {
         start_data,
         id: id.to_owned(),
         edges,
         start: rest,
+        least: (least.0.max(MIN_OUTER_W), least.1.max(MIN_OUTER_H)),
+        most,
     };
     pointer.set_grab(state, grab, serial, Focus::Clear);
 }
@@ -1111,6 +1122,9 @@ pub struct ResizeGrab {
     id: String,
     edges: Edges,
     start: Rect,
+    /// The least and most the app allows, with its frame.
+    least: (i32, i32),
+    most: (i32, i32),
 }
 
 const MIN_OUTER_W: i32 = 160;
@@ -1218,6 +1232,7 @@ impl PointerGrab<State> for MoveGrab {
     ) {
         data.pointer_location = event.location;
         if !data.wm.can_drag(&self.id) {
+            data.held = None;
             data.frame_cursor = None;
             data.snap_preview = None;
             data.resizing = None;
@@ -1240,28 +1255,23 @@ impl PointerGrab<State> for MoveGrab {
         let Some(i) = data.entry_for_id(&self.id) else {
             return;
         };
-        let now = data.now();
-        let entry = &mut data.windows[i];
+        let t = data.now().as_secs_f32();
         if !self.moved {
             self.moved = true;
             data.last_title_click = None;
-            // Pick up a snap still in flight at its current visual bounds.
-            let source = entry
-                .anim
-                .filter(|a| !a.is_done(now))
-                .map(|a| a.sample(now).rect)
-                .unwrap_or_else(|| RectF::from(entry.rest.unwrap_or(self.start)));
-            if source.w != f64::from(rect.w) || source.h != f64::from(rect.h) {
-                let from = source.shifted(delta.x, delta.y);
-                let anim = WindowAnim::unsnap(from, rect, now, &data.motion);
-                entry.start_resize(anim, entry.insets(&data.wm), data.backend.as_mut(), now);
-            } else {
-                entry.anim = None;
-                entry.morph = None;
-            }
-        } else if let Some(anim) = entry.anim.as_mut().filter(|a| a.kind == AnimKind::Unsnap) {
-            anim.follow_drag(rect);
+            data.drag_speed.reset();
+            let params = data.params();
+            let insets = data.windows[i].insets(&data.wm);
+            // Pulled off an edge it gets its own size back, under the pointer.
+            data.windows[i].start_resize(rect, insets, data.backend.as_mut(), |body| {
+                body.grab(&params, [f64::from(rect.w), f64::from(rect.h)]);
+            });
         }
+        data.drag_speed
+            .add(t, event.location.x as f32, event.location.y as f32);
+        let grip = self.start_data.location.x - f64::from(self.start.x);
+        let share = (grip / f64::from(self.start.w.max(1))).clamp(0.0, 1.0);
+        data.held = Some((self.id.clone(), rect, share));
         data.wm.drag_geometry(&self.id, rect);
         data.apply_layout(false);
         update_snap_preview(data, &self.id, rect);
@@ -1278,10 +1288,18 @@ impl PointerGrab<State> for MoveGrab {
             // Drop onto an edge or corner: snap there (Win7-style Aero snap).
             let p = data.pointer_location;
             data.snap_preview = None;
+            data.held = None;
             if let Some(zone) = drag_zone((p.x as i32, p.y as i32), data.wm.work_area())
                 .filter(|_| self.moved && data.wm.can_drag(&self.id))
             {
                 info!(id = %self.id, ?zone, "drag snap");
+                let to = crate::state::body_rect(data.wm.snap_target(&self.id, zone));
+                let v = data.drag_speed.get(data.now().as_secs_f32());
+                if let Some(i) = data.entry_for_id(&self.id) {
+                    if let Some(body) = &mut data.windows[i].body {
+                        body.throw(v, to);
+                    }
+                }
                 data.wm.snap(&self.id, zone);
                 data.apply_layout(true);
                 crate::render::snap_ui::assist(data, &self.id, zone);
@@ -1292,7 +1310,9 @@ impl PointerGrab<State> for MoveGrab {
         }
     }
 
-    fn unset(&mut self, _data: &mut State) {}
+    fn unset(&mut self, data: &mut State) {
+        data.held = None;
+    }
 
     passthrough_gestures!();
 }
@@ -1307,6 +1327,7 @@ impl PointerGrab<State> for ResizeGrab {
     ) {
         data.pointer_location = event.location;
         if !data.wm.can_drag(&self.id) {
+            data.held = None;
             data.frame_cursor = None;
             data.snap_preview = None;
             data.resizing = None;
@@ -1320,21 +1341,23 @@ impl PointerGrab<State> for ResizeGrab {
         let (dx, dy) = (d.x.round() as i32, d.y.round() as i32);
         let s = self.start;
         let (mut x, mut y, mut w, mut h) = (s.x, s.y, s.w, s.h);
+        let width = |w: i32| w.min(self.most.0).max(self.least.0);
+        let height = |h: i32| h.min(self.most.1).max(self.least.1);
         if self.edges.left {
-            let nw = (s.w - dx).max(MIN_OUTER_W);
+            let nw = width(s.w - dx);
             x = s.x + s.w - nw;
             w = nw;
         }
         if self.edges.right {
-            w = (s.w + dx).max(MIN_OUTER_W);
+            w = width(s.w + dx);
         }
         if self.edges.top {
-            let nh = (s.h - dy).max(MIN_OUTER_H);
+            let nh = height(s.h - dy);
             y = s.y + s.h - nh;
             h = nh;
         }
         if self.edges.bottom {
-            h = (s.h + dy).max(MIN_OUTER_H);
+            h = height(s.h + dy);
         }
         data.wm.drag_geometry(&self.id, Rect::new(x, y, w, h));
         data.apply_layout(false);
@@ -1349,13 +1372,15 @@ impl PointerGrab<State> for ResizeGrab {
         handle.button(data, event);
         if handle.current_pressed().is_empty() {
             data.frame_cursor = None;
-            data.resizing = None;
-            data.needs_redraw = true;
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }
 
-    fn unset(&mut self, _data: &mut State) {}
+    fn unset(&mut self, data: &mut State) {
+        data.resizing = None;
+        data.settle_size(&self.id, self.edges);
+        data.needs_redraw = true;
+    }
 
     passthrough_gestures!();
 }

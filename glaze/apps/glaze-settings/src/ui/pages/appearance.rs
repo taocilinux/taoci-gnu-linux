@@ -6,7 +6,7 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 
-use glaze_common::config::{AppearanceConfig, GlazeConfig, IconStyle, SchemeMode};
+use glaze_common::config::{AppearanceConfig, BlurStyle, GlazeConfig, IconStyle, SchemeMode};
 use glaze_design::overrides::ThemeOverrides;
 use glaze_design::{Color, ColorScheme, Palette, ThemeKind, ThemeRole, ThemeTokens};
 
@@ -591,7 +591,6 @@ fn scheme_tiles(group: &gtk::Box, buttons: &[gtk::ToggleButton], cfg: &GlazeConf
             .0
             .palette
     });
-    group.remove_css_class("fs-segmented");
     group.add_css_class("fs-schemes");
     group.set_spacing(8);
     for (i, button) in buttons.iter().enumerate() {
@@ -674,6 +673,60 @@ fn section(page: &PageBuilder, title: &str) {
     page.add(&l);
 }
 
+/// The blur behind the taskbar and menus. The taskbar shows each change.
+fn blur(app: &App) -> Card {
+    const STYLES: [BlurStyle; 3] = [BlurStyle::Smooth, BlurStyle::Frosted, BlurStyle::Liquid];
+    let motion = app.cfg().motion.clone();
+    let card = Card::new("Blur", Some("Behind the taskbar, Start and menus."));
+    let percent = |v: f64| format!("{:.0} %", v * 100.0);
+    let (strength, _) = widgets::slider(
+        app,
+        "motion.blur_strength",
+        0.0,
+        1.0,
+        0.05,
+        motion.blur_strength,
+        None,
+        percent,
+        |a, v| a.set(Doc::Main, "motion.blur_strength", v.into(), "Blur strength"),
+    );
+    let (clarity, _) = widgets::slider(
+        app,
+        "motion.blur_clarity",
+        0.1,
+        0.6,
+        0.02,
+        motion.blur_clarity,
+        None,
+        percent,
+        |a, v| a.set(Doc::Main, "motion.blur_clarity", v.into(), "See-through"),
+    );
+    let rows = [strength.root, clarity.root];
+    rows.iter().for_each(|r| r.set_sensitive(motion.blur));
+    let picked = STYLES.iter().position(|s| *s == motion.blur_style);
+    let sliders = rows.clone();
+    let style = widgets::choice(
+        app,
+        "motion.blur_style",
+        &["Off", "Smooth", "Frosted", "Liquid"],
+        picked.filter(|_| motion.blur).map_or(0, |i| i + 1),
+        None,
+        move |a, i| {
+            let mut changes = vec![Change::Set(Doc::Main, "motion.blur".into(), (i > 0).into())];
+            if i > 0 {
+                let style = value_of(&STYLES[i - 1]);
+                changes.push(Change::Set(Doc::Main, "motion.blur_style".into(), style));
+            }
+            a.apply(changes, "Blur", false)?;
+            sliders.iter().for_each(|r| r.set_sensitive(i > 0));
+            Ok(())
+        },
+    );
+    card.add(&style.root);
+    rows.iter().for_each(|r| card.add(r));
+    card
+}
+
 pub fn build(app: &App) -> gtk::Widget {
     let cfg = app.cfg();
     let ap = &cfg.appearance;
@@ -750,7 +803,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &labels,
         selected,
         None,
-        false,
         move |a, i| {
             let preset = &presets[i];
             select_theme(
@@ -1048,7 +1100,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &["Right".into(), "Left".into()],
         usize::from(left),
         None,
-        false,
         |a, i| {
             a.set(
                 Doc::Extra,
@@ -1210,7 +1261,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &["Paper".into(), "Glaze ink".into(), "System theme".into()],
         styles.iter().position(|v| *v == ap.icon_style).unwrap_or(0),
         None,
-        false,
         move |a, i| {
             a.set(
                 Doc::Main,
@@ -1222,6 +1272,7 @@ pub fn build(app: &App) -> gtk::Widget {
     );
     everyday.add(&style.root);
     page.add(&everyday.frame);
+    page.add(&blur(app).frame);
     section(&page, "Windows");
     // Fonts ---------------------------------------------------------------------
     let fonts = Card::new("Fonts", None);
@@ -1271,7 +1322,6 @@ pub fn build(app: &App) -> gtk::Widget {
                 } else {
                     "Labels, menus and buttons."
                 }),
-                true,
                 move |a, i| {
                     let path = format!("appearance.overrides.typography.{key}");
                     if i == 0 {
@@ -1518,7 +1568,7 @@ fn save_theme_dialog(app: &App) {
             Ok(()) => {
                 dialog.close();
                 a.rebuild(Some("appearance.theme"));
-                a.toast(&format!("Saved theme “{name}”"), false);
+                a.toast(&format!("Saved theme “{name}”"));
             }
             Err(e) => a.toast_error(&e.to_string()),
         }
@@ -1557,7 +1607,7 @@ fn theme_text(app: &App, name: &str) -> String {
 fn export_to(app: &App, path: &std::path::Path, name: &str) {
     let text = theme_text(app, name);
     match crate::store::atomic_write(path, &text) {
-        Ok(()) => app.toast(&format!("Exported “{name}” to {}", path.display()), false),
+        Ok(()) => app.toast(&format!("Exported “{name}” to {}", path.display())),
         Err(e) => app.toast_error(&format!("{}: {e}", path.display())),
     }
 }

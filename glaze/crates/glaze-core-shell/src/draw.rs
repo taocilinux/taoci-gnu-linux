@@ -91,6 +91,18 @@ pub fn svg(src: &str, size: u32) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// Rasterise an SVG document so it covers `w` x `h`, cropping the longer side.
+pub fn svg_cover(src: &str, w: u32, h: u32) -> Option<Pixmap> {
+    let tree = resvg::usvg::Tree::from_str(src, &resvg::usvg::Options::default()).ok()?;
+    let s = tree.size();
+    let (w, h, mut pm) = (w as f32, h as f32, Pixmap::new(w, h)?);
+    let k = (w / s.width()).max(h / s.height());
+    let at = Transform::from_scale(k, k)
+        .post_translate((w - s.width() * k) / 2.0, (h - s.height() * k) / 2.0);
+    resvg::render(&tree, at, &mut pm.as_mut());
+    Some(pm)
+}
+
 /// A 24-unit line icon (`body` is SVG markup such as `<path d=".."/>`) in
 /// the shell's text colour.
 pub fn line_icon(body: &str, size: u32, stroke: f32) -> Option<Pixmap> {
@@ -166,22 +178,25 @@ impl Default for Painter {
 
 impl Painter {
     pub fn new() -> Self {
-        let fonts = FontSystem::new();
+        let mut painter = Painter {
+            fonts: FontSystem::new(),
+            cache: SwashCache::new(),
+            family: None,
+        };
+        painter.use_family(&["Inter", "Noto Sans", "Cantarell", "DejaVu Sans"]);
+        painter
+    }
+
+    /// Draw the following text in the first of `names` that is installed,
+    /// else in the default sans.
+    pub fn use_family(&mut self, names: &[&str]) {
         let have = |name: &str| {
-            fonts
+            self.fonts
                 .db()
                 .faces()
                 .any(|f| f.families.iter().any(|(n, _)| n == name))
         };
-        let family = ["Inter", "Noto Sans", "Cantarell", "DejaVu Sans"]
-            .into_iter()
-            .find(|n| have(n))
-            .map(str::to_string);
-        Painter {
-            fonts,
-            cache: SwashCache::new(),
-            family,
-        }
+        self.family = names.iter().find(|n| have(n)).map(|n| n.to_string());
     }
 
     fn buffer(&mut self, text: &str, size: f32, max_w: Option<f32>) -> Buffer {

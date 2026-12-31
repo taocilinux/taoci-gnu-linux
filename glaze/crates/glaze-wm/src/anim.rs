@@ -184,6 +184,10 @@ pub struct MotionConfig {
     /// textures (the High intensity open scale). Set by the backend from
     /// `GL_RENDERER`, never from the config.
     pub low_power: bool,
+    /// How far things swing past their place, 0 to 1.
+    pub bounce: f64,
+    /// Blur and soft shadows.
+    pub blur: bool,
 }
 
 impl Default for MotionConfig {
@@ -193,6 +197,8 @@ impl Default for MotionConfig {
             reduced: false,
             intensity: Intensity::Normal,
             low_power: false,
+            bounce: 0.9,
+            blur: true,
         }
     }
 }

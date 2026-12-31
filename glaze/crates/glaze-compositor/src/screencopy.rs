@@ -211,6 +211,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for State {
 fn capture(
     renderer: &mut GlesRenderer,
     size: Size<i32, Physical>,
+    scale: f64,
     elements: &[GlazeElement],
     clear: [f32; 4],
 ) -> Result<(Vec<u8>, bool), String> {
@@ -220,7 +221,7 @@ fn capture(
         (size.w, size.h).into(),
     )
     .map_err(|e| format!("offscreen: {e}"))?;
-    let mut tracker = OutputDamageTracker::new((size.w, size.h), 1.0, Transform::Normal);
+    let mut tracker = OutputDamageTracker::new((size.w, size.h), scale, Transform::Normal);
     let mut target = renderer
         .bind(&mut texture)
         .map_err(|e| format!("bind: {e}"))?;
@@ -264,7 +265,13 @@ pub fn serve(
     let shot = if state.locked {
         Err("session locked".to_string())
     } else {
-        capture(renderer, size, elements, clear)
+        capture(
+            renderer,
+            size,
+            output.current_scale().fractional_scale(),
+            elements,
+            clear,
+        )
     };
     let (pixels, flipped) = match shot {
         Ok(s) => s,

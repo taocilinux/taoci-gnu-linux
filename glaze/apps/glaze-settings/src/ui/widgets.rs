@@ -12,6 +12,7 @@ use gtk4::prelude::*;
 
 use crate::catalog::{self, Effect, Page};
 use crate::store::Doc;
+use crate::ui::popup::PopUp;
 use crate::ui::{App, IconTone};
 
 pub fn action_button(label: &str) -> gtk::Button {
@@ -155,6 +156,18 @@ impl Advanced {
 
 /// Find the target even if GTK has detached an expander's collapsed content.
 pub fn open_expanders(root: &gtk::Widget, target: &gtk::Widget) -> bool {
+    if let Some(stack) = root.downcast_ref::<gtk::Stack>() {
+        let mut next = stack.first_child();
+        while let Some(page) = next {
+            if target == &page || target.is_ancestor(&page) {
+                let turned = stack.visible_child().as_ref() != Some(&page);
+                stack.set_visible_child(&page);
+                return open_expanders(&page, target) || turned;
+            }
+            next = page.next_sibling();
+        }
+        return false;
+    }
     if let Some(expander) = root.downcast_ref::<gtk::Expander>() {
         let Some(body) = expander.child() else {
             return false;
@@ -224,6 +237,10 @@ pub fn row(app: &App, id: &'static str, sub: Option<&str>, control: &impl IsA<gt
     line.append(&left);
     let c = control.clone().upcast::<gtk::Widget>();
     c.set_valign(gtk::Align::Center);
+    let c = match c.downcast::<gtk::Switch>() {
+        Ok(s) => crate::knobs::switch(&s),
+        Err(c) => c,
+    };
     line.append(&c);
     // Rows are taller than a switch: let the line fill them, so title and
     // control sit in the middle.
@@ -260,7 +277,6 @@ fn first_focusable(w: &gtk::Widget) -> gtk::Widget {
             || ch.is::<gtk::Switch>()
             || ch.is::<gtk::Entry>()
             || ch.is::<gtk::SpinButton>()
-            || ch.is::<gtk::DropDown>()
             || ch.is::<gtk::Scale>()
         {
             return ch;
@@ -325,9 +341,16 @@ pub fn switch(
 
 /// Segmented choice (linked toggle buttons). `on` gets the index; an `Err`
 /// reverts the selection and shows the message inline.
-pub fn segmented(labels: &[&str], selected: usize) -> (gtk::Box, Vec<gtk::ToggleButton>) {
+pub fn segmented(labels: &[&str], selected: usize) -> (gtk::Widget, Vec<gtk::ToggleButton>) {
+    let (b, btns) = linked(labels, selected);
+    let root = crate::knobs::words(&b, &btns);
+    root.add_css_class("fs-segmented");
+    (root, btns)
+}
+
+/// Buttons in a row of which one is picked.
+fn linked(labels: &[&str], selected: usize) -> (gtk::Box, Vec<gtk::ToggleButton>) {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    b.add_css_class("fs-segmented");
     let mut btns: Vec<gtk::ToggleButton> = Vec::new();
     for (i, l) in labels.iter().enumerate() {
         let t = gtk::ToggleButton::with_label(l);
@@ -352,7 +375,8 @@ pub fn choice<F>(
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
-    styled_choice(app, id, labels, selected, sub, on, |_, _| {})
+    let made = segmented(labels, selected);
+    picked(app, id, made, selected, sub, on)
 }
 
 pub fn styled_choice<F>(
@@ -367,8 +391,22 @@ pub fn styled_choice<F>(
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
-    let (bx, btns) = segmented(labels, selected);
+    let (bx, btns) = linked(labels, selected);
     style(&bx, &btns);
+    picked(app, id, (bx.upcast(), btns), selected, sub, on)
+}
+
+fn picked<F>(
+    app: &App,
+    id: &'static str,
+    (bx, btns): (gtk::Widget, Vec<gtk::ToggleButton>),
+    selected: usize,
+    sub: Option<&str>,
+    on: F,
+) -> Row
+where
+    F: Fn(&App, usize) -> Result<(), String> + 'static,
+{
     let r = row(app, id, sub, &bx);
     if let Some(selected) = btns.get(selected) {
         app.register(id, &r.root, selected);
@@ -430,56 +468,35 @@ where
     })
 }
 
-/// Drop-down list.
+/// A menu to choose one of several things.
 pub fn dropdown<F>(
     app: &App,
     id: &'static str,
     labels: &[String],
     selected: usize,
     sub: Option<&str>,
-    searchable: bool,
     on: F,
-) -> (Row, gtk::DropDown)
+) -> (Row, PopUp)
 where
     F: Fn(&App, usize) -> Result<(), String> + 'static,
 {
-    let strs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let dd = gtk::DropDown::from_strings(&strs);
-    dd.set_selected(selected as u32);
-    if searchable {
-        dd.set_enable_search(true);
-        dd.set_expression(Some(gtk::PropertyExpression::new(
-            gtk::StringObject::static_type(),
-            None::<gtk::Expression>,
-            "string",
-        )));
-    }
-    let r = row(app, id, sub, &dd);
-    let cur = Rc::new(Cell::new(selected as u32));
+    let menu = PopUp::new(labels, selected as u32);
+    let r = row(app, id, sub, &menu);
+    let cur = Cell::new(selected as u32);
     let a = app.clone();
     let err = r.error.clone();
-    dd.connect_selected_notify(move |d| {
-        if a.building.get()
-            || d.selected() == cur.get()
-            || d.selected() == gtk::INVALID_LIST_POSITION
-        {
-            return;
+    menu.connect_picked(move |menu, index| match on(&a, index as usize) {
+        Ok(()) => {
+            cur.set(index);
+            err.set_visible(false);
         }
-        match on(&a, d.selected() as usize) {
-            Ok(()) => {
-                cur.set(d.selected());
-                err.set_visible(false);
-            }
-            Err(e) => {
-                err.set_text(&e);
-                err.set_visible(true);
-                a.building.set(true);
-                d.set_selected(cur.get());
-                a.building.set(false);
-            }
+        Err(e) => {
+            err.set_text(&e);
+            err.set_visible(true);
+            menu.set_selected(cur.get());
         }
     });
-    (r, dd)
+    (r, menu)
 }
 
 /// Slider with a value label; writes are debounced (one undo step per drag).
@@ -507,7 +524,7 @@ where
     val.add_css_class("fs-value");
     val.set_xalign(1.0);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    b.append(&s);
+    b.append(&crate::knobs::slider(&s));
     b.append(&val);
     let r = row(app, id, sub, &b);
     app.register(id, &r.root, &s);

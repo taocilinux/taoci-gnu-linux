@@ -239,7 +239,6 @@ pub fn build(app: &App) -> gtk::Widget {
                 &labels,
                 sel,
                 None,
-                false,
                 move |_, k| {
                     st.borrow_mut().mode = Some(m2[k].clone());
                     Ok(())
@@ -263,18 +262,10 @@ pub fn build(app: &App) -> gtk::Widget {
             .position(|s| (s - o.scale).abs() < 0.01)
             .unwrap_or(0);
         let st = staged.clone();
-        let (r, dd) = widgets::dropdown(
-            app,
-            "displays.scale",
-            &labels,
-            sel,
-            None,
-            false,
-            move |_, k| {
-                st.borrow_mut().scale = Some(scales[k]);
-                Ok(())
-            },
-        );
+        let (r, dd) = widgets::dropdown(app, "displays.scale", &labels, sel, None, move |_, k| {
+            st.borrow_mut().scale = Some(scales[k]);
+            Ok(())
+        });
         reg("displays.scale", &r, dd.upcast_ref());
         card.add(&r.root);
         if !o.nested {
@@ -346,7 +337,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 && ch.transform.is_none()
                 && ch.position.is_none()
             {
-                a.toast("No display changes to apply", false);
+                a.toast("No display changes to apply");
                 return;
             }
             apply_with_revert(&a, tool, &out, ch);
@@ -396,7 +387,7 @@ fn apply_with_revert(app: &App, tool: DisplayTool, out: &Output, ch: OutputChang
             }
             w.close();
             match run_change(tool, &name, &revert) {
-                Ok(()) => a.toast("Display settings reverted", false),
+                Ok(()) => a.toast("Display settings reverted"),
                 Err(e) => a.toast_error(&e),
             }
             a.rebuild(Some("displays.resolution"));
@@ -430,7 +421,7 @@ fn apply_with_revert(app: &App, tool: DisplayTool, out: &Output, ch: OutputChang
             } else {
                 "Display settings kept for this session"
             };
-            a.toast(msg, false);
+            a.toast(msg);
             a.rebuild(Some("displays.resolution"));
         });
     }

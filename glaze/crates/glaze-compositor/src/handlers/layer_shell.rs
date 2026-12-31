@@ -91,8 +91,14 @@ impl WlrLayerShellHandler for State {
                         .unwrap_or_default();
                     let now = self.now();
                     let anim = motion.close(rest, now, &self.motion);
+                    let params = self.params();
+                    let id = smithay::reexports::wayland_server::Resource::id(surface.wl_surface());
+                    let pop = self.pops.remove(&id).map(|mut pop| {
+                        pop.go(&params, false);
+                        (pop, rest)
+                    });
                     info!(namespace = %ns, surfaces = surfaces.len(), "layer close animation");
-                    if !surfaces.is_empty() && !anim.is_done(now) {
+                    if !surfaces.is_empty() && (pop.is_some() || !anim.is_done(now)) {
                         self.ghosts.push(crate::state::Ghost {
                             popup_parent: None,
                             rest,
@@ -101,6 +107,8 @@ impl WlrLayerShellHandler for State {
                             title_buffer: None,
                             parts: Default::default(),
                             anim,
+                            body: None,
+                            pop,
                         });
                     }
                 }

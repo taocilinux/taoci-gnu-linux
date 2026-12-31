@@ -310,6 +310,7 @@ pub fn render_frame(state: &mut State) {
     };
     let clear = state.palette.desktop.premultiplied();
     let t0 = Instant::now();
+    state.tick_bodies();
     let age = data.backend.buffer_age().unwrap_or(0);
     let result = match data.backend.bind() {
         Ok((renderer, mut fb)) => {

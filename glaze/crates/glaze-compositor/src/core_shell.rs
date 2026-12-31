@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use glaze_core_shell::status::{self, Control};
 use glaze_core_shell::{Action, CoreShell, Group, Layer, Outcome, PointerButton, Rect};
+use glaze_wm::Rect as WmRect;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::{
     MemoryRenderBuffer, MemoryRenderBufferRenderElement,
@@ -330,6 +331,9 @@ fn local(state: &State, pos: Point<f64, Logical>) -> Option<(f64, f64)> {
     Some((pos.x - f64::from(geo.loc.x), pos.y - f64::from(geo.loc.y)))
 }
 
+/// How long the pointer rests on a button before its windows are listed.
+const HOVER_DELAY: Duration = Duration::from_millis(400);
+
 /// The pointer is over the taskbar, Start or a shell menu.
 pub fn covers(state: &State, pos: Point<f64, Logical>) -> bool {
     match (state.core.as_ref(), local(state, pos)) {
@@ -340,7 +344,9 @@ pub fn covers(state: &State, pos: Point<f64, Logical>) -> bool {
 
 pub fn motion(state: &mut State, pos: Point<f64, Logical>) {
     let position = local(state, pos);
+    let mut rest = None;
     if let Some(c) = state.core.as_mut() {
+        let before = c.shell.resting();
         let changed = match position {
             Some((x, y)) => c.shell.pointer_motion(x, y),
             None => c.shell.pointer_leave(),
@@ -348,6 +354,16 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>) {
         if changed {
             state.needs_redraw = true;
         }
+        rest = c.shell.resting().filter(|i| before != Some(*i));
+    }
+    if let Some(i) = rest {
+        let timer = calloop::timer::Timer::from_duration(HOVER_DELAY);
+        let _ = state.loop_handle.insert_source(timer, move |_, _, state| {
+            if state.core.as_mut().is_some_and(|c| c.shell.rested(i)) {
+                state.needs_redraw = true;
+            }
+            calloop::timer::TimeoutAction::Drop
+        });
     }
     run_pending(state);
 }
@@ -585,7 +601,8 @@ pub fn shell_elements(
     if state.output.as_ref() != Some(output) || state.core.is_none() {
         return;
     }
-    let size = state.space.output_geometry(output).unwrap_or_default().size;
+    let area = state.space.output_geometry(output).unwrap_or_default();
+    let size = area.size;
     let start_time = state.start_time;
     let motion = state.motion;
     let Core {
@@ -598,6 +615,13 @@ pub fn shell_elements(
     shell.set_size(size.w, size.h);
     if !state.wm.matches_window_infos(shell.windows()) {
         shell.set_windows(state.wm.window_infos());
+        // Windows minimise into these, like the shell's `set-minimize-rects`.
+        state.minimize_rects.clear();
+    }
+    if state.minimize_rects.is_empty() && !shell.windows().is_empty() {
+        let at = |r: Rect| WmRect::new(area.loc.x + r.x, area.loc.y + r.y, r.w, r.h);
+        let icons = shell.task_icons();
+        state.minimize_rects = icons.into_iter().map(|(id, r)| (id, at(r))).collect();
     }
     let layers = shell.layers();
     let taskbar_end = layers.partition_point(|layer| layer.group == Group::Taskbar);

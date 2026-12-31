@@ -168,6 +168,26 @@ pub trait Backend: Send {
         ))
     }
 
+    /// Whether the compositor blurs what is behind panels and menus.
+    fn blur(&self) -> bool {
+        false
+    }
+
+    /// How the panel's next popup comes out: `start` or `slide`.
+    fn popup_style(&self, _style: &str) {}
+
+    /// Draw live windows in the panel's popup whose surface is `size` big, at
+    /// `(window id, x, y, w, h)` in it. An empty list ends that.
+    fn set_previews(
+        &self,
+        _size: (i32, i32),
+        _rects: &[(String, i32, i32, i32, i32)],
+    ) -> Result<(), BackendError> {
+        Err(BackendError::Unsupported(
+            "this backend has no live previews",
+        ))
+    }
+
     /// Open a change-event stream (window/workspace changes). Callers poll
     /// its file descriptor and refresh on events instead of polling the tree.
     fn subscribe(&self) -> Result<Box<dyn EventSource>, BackendError> {

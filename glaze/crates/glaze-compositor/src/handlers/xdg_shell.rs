@@ -292,7 +292,12 @@ impl State {
         };
         let now = self.now();
         let anim = motion.close(frame.rest, now, &self.motion);
-        if anim.is_done(now) {
+        let params = self.params();
+        let pop = self.pops.remove(&id).map(|mut pop| {
+            pop.go(&params, false);
+            (pop, frame.inner)
+        });
+        if pop.is_none() && anim.is_done(now) {
             return;
         }
         debug!(w = frame.rest.w, h = frame.rest.h, "popup close animation");
@@ -304,6 +309,8 @@ impl State {
             title_buffer: None,
             parts: Default::default(),
             anim,
+            body: None,
+            pop,
         });
         self.needs_redraw = true;
     }

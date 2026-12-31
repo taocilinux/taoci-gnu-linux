@@ -60,12 +60,12 @@ pub fn build(
             let (a, b) = (on_action.clone(), on_action.clone());
             entries.push(crate::menu::Entry::Separator);
             entries.push(crate::menu::Entry::item(
-                Some("settings"),
+                Some("display"),
                 "Display settings",
                 move || (*a)("display_settings", None),
             ));
             entries.push(crate::menu::Entry::item(
-                Some("settings"),
+                Some("palette"),
                 "Personalise",
                 move || (*b)("personalise", None),
             ));
@@ -305,7 +305,7 @@ fn show_wall(stack: &gtk4::Stack, next: gtk4::Widget, fade_ms: u32) {
 
 /// A context-menu body built from the shared menu model.
 /// Map the shared desktop menu model onto Glaze menu entries, adding the
-/// `New >` and `Arrange icons >` cascades.
+/// `New >` cascade. Rows that can't do anything yet are left out.
 fn menu_entries(
     model: &MenuModel,
     icon: Option<DesktopIcon>,
@@ -314,13 +314,18 @@ fn menu_entries(
     use crate::menu::Entry;
     let mut out = Vec::new();
     for item in &model.items {
+        if !item.enabled || item.id == context_menu::ids::PROPERTIES {
+            continue;
+        }
         let act = {
             let (id, icon, on_action) = (item.id, icon.clone(), on_action.clone());
             move || (*on_action)(id, icon.clone())
         };
         let glyph = match item.id {
             context_menu::ids::OPEN => Some("folder"),
-            context_menu::ids::CHANGE_WALLPAPER => Some("settings"),
+            context_menu::ids::CHANGE_WALLPAPER => Some("wallpaper"),
+            context_menu::ids::RESET_WALLPAPER => Some("undo"),
+            context_menu::ids::ARRANGE_ICONS => Some("sort"),
             context_menu::ids::EMPTY_TRASH => Some("window-close"),
             _ => None,
         };
@@ -328,32 +333,19 @@ fn menu_entries(
             context_menu::ids::NEW_FOLDER => {
                 let (a, b) = (on_action.clone(), on_action.clone());
                 Entry::sub(
-                    Some("folder"),
+                    Some("add"),
                     "New",
                     vec![
                         Entry::item(Some("folder"), "Folder", move || (*a)("new_folder", None)),
-                        Entry::item(Some("terminal"), "Text file", move || {
+                        Entry::item(Some("file"), "Text file", move || {
                             (*b)("new_text_file", None)
                         }),
                     ],
                 )
             }
-            context_menu::ids::ARRANGE_ICONS => {
-                let a = on_action.clone();
-                let b = on_action.clone();
-                Entry::sub(
-                    Some("layout-tile"),
-                    tr(item.label_key),
-                    vec![
-                        Entry::item(None, "By name", move || (*a)("arrange_by_name", None)),
-                        Entry::item(None, "Line up", move || {
-                            (*b)(context_menu::ids::ARRANGE_ICONS, None)
-                        }),
-                    ],
-                )
-            }
+            context_menu::ids::ARRANGE_ICONS => Entry::item(glyph, "Sort by name", act),
             _ => {
-                let mut e = Entry::item(glyph, tr(item.label_key), act).enabled_if(item.enabled);
+                let mut e = Entry::item(glyph, tr(item.label_key), act);
                 if item.danger {
                     e = e.danger();
                 }
@@ -362,7 +354,7 @@ fn menu_entries(
         };
         if matches!(
             item.id,
-            context_menu::ids::CHANGE_WALLPAPER | context_menu::ids::PROPERTIES
+            context_menu::ids::CHANGE_WALLPAPER | context_menu::ids::EMPTY_TRASH
         ) && !out.is_empty()
         {
             out.push(Entry::Separator);

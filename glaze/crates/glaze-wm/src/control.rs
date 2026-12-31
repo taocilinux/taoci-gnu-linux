@@ -114,6 +114,16 @@ pub trait ControlTarget {
     fn set_minimize_rects(&mut self, _namespace: &str, _rects: &[RectMsg]) -> bool {
         false
     }
+    /// Whether there is blur behind panels, so the shell can make them glass.
+    fn blur(&mut self) -> bool {
+        false
+    }
+    /// How the shell's next popup comes out.
+    fn popup_style(&mut self, _style: &str) {}
+    /// Live windows in the shell's popup of this size.
+    fn set_previews(&mut self, _size: (i32, i32), _rects: &[RectMsg]) -> bool {
+        false
+    }
     /// Outputs in `wlr-randr --json` shape.
     fn outputs(&self) -> serde_json::Value {
         serde_json::json!([])
@@ -193,6 +203,19 @@ pub enum ExtRequest {
         namespace: Option<String>,
         rects: Vec<RectMsg>,
     },
+    /// Is there blur behind panels?
+    GetEffects,
+    /// `start` or `slide`, for the next popup of the taskbar.
+    PopupStyle {
+        style: String,
+    },
+    /// Draw live windows in the taskbar popup whose surface is `w` by `h`, at
+    /// these places in it. An empty list ends that.
+    SetPreviews {
+        w: i32,
+        h: i32,
+        rects: Vec<RectMsg>,
+    },
     /// Synthetic input for automated testing. Refused unless the file
     /// `test-input` exists in Glaze's config dir, and always while locked.
     TestInput(TestInput),
@@ -261,6 +284,20 @@ pub fn handle_ext_line(target: &mut dyn ControlTarget, line: &str) -> Option<Ext
                 serde_json::json!({"kind": "ok"})
             } else {
                 serde_json::json!({"kind":"error","code":"not-found","message":format!("no layer surface {ns}")})
+            })
+        }
+        ExtRequest::GetEffects => {
+            ExtReply::Json(serde_json::json!({"kind": "effects", "blur": target.blur()}))
+        }
+        ExtRequest::PopupStyle { style } => {
+            target.popup_style(&style);
+            ExtReply::Json(serde_json::json!({"kind": "ok"}))
+        }
+        ExtRequest::SetPreviews { w, h, rects } => {
+            ExtReply::Json(if target.set_previews((w, h), &rects) {
+                serde_json::json!({"kind": "ok"})
+            } else {
+                serde_json::json!({"kind":"error","code":"not-found","message":"no live previews here"})
             })
         }
         ExtRequest::Exit if target.is_locked() => ExtReply::Json(

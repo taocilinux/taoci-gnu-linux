@@ -363,6 +363,18 @@ pub enum MotionStyle {
     StopMotion,
 }
 
+/// What the blur behind panels looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlurStyle {
+    #[default]
+    Smooth,
+    /// With fine grain, like etched glass.
+    Frosted,
+    /// Bends what is behind it along the edges, like a thick lens.
+    Liquid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MotionConfig {
@@ -372,6 +384,15 @@ pub struct MotionConfig {
     /// Amount of movement used in native window animations.
     #[serde(deserialize_with = "deserialize_motion_intensity")]
     pub intensity: String,
+    /// How far windows and panels swing past their place, 0 to 1.
+    pub bounce: f64,
+    /// Blurred glass and soft shadows, where the GPU can do them.
+    pub blur: bool,
+    pub blur_style: BlurStyle,
+    /// How far the blur reaches, 0 to 1.
+    pub blur_strength: f64,
+    /// How much of it shows through the panels, 0.1 to 0.6.
+    pub blur_clarity: f64,
     /// Log animation frame times to stderr (for performance checks).
     pub log_frame_times: bool,
 }
@@ -382,6 +403,11 @@ impl Default for MotionConfig {
             style: MotionStyle::Smooth,
             speed: 1.0,
             intensity: "normal".into(),
+            bounce: 0.9,
+            blur: true,
+            blur_style: BlurStyle::Smooth,
+            blur_strength: 0.5,
+            blur_clarity: 0.38,
             log_frame_times: true,
         }
     }
@@ -691,6 +717,123 @@ impl Default for DesktopConfig {
     }
 }
 
+/// Picture behind the lock screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockBackground {
+    /// The paper hills of the Glaze login theme.
+    Glaze,
+    /// Whatever the desktop shows.
+    #[default]
+    Desktop,
+    /// The file in `lock.wallpaper`.
+    Custom,
+}
+
+/// Clock on the lock screen. 12 or 24 hours follows `panel.clock_24h`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockClock {
+    #[default]
+    Serif,
+    Sans,
+    /// No clock and no date.
+    Hidden,
+}
+
+/// How the lock screen's clock is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockFormat {
+    /// One line, the date below it.
+    #[default]
+    Line,
+    /// One line, the date beside it.
+    Wide,
+    /// One line of tall digits.
+    Tall,
+    /// The hours above the minutes.
+    Stacked,
+}
+
+/// Side of the screen the clock and the login are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockPosition {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// Colour of the button that sends the password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LockAccent {
+    #[default]
+    Terracotta,
+    /// The accent the rest of the desktop uses.
+    Desktop,
+}
+
+/// The lock screen (`glaze-lock-ui`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LockConfig {
+    pub background: LockBackground,
+    /// JPEG, PNG or SVG shown when `background` is `custom`.
+    pub wallpaper: Option<PathBuf>,
+    /// Photos added in Settings, newest first, offered there again.
+    pub photos: Vec<PathBuf>,
+    pub clock: LockClock,
+    pub clock_format: LockFormat,
+    pub position: LockPosition,
+    /// Dark or light password field.
+    pub sheet: ColorScheme,
+    /// Take the colours of the login from the picture, not from `accent`.
+    pub match_picture: bool,
+    pub accent: LockAccent,
+    /// `#RRGGBB` of the clock, the date and the text. Unset is warm white.
+    pub clock_color: Option<String>,
+    /// 1 is the size that suits the screen.
+    pub clock_size: f64,
+    /// Middle of the clock with its date and text, as a share of the screen's
+    /// width and height. Unset follows `position`.
+    pub clock_at: Option<[f64; 2]>,
+    /// The same for the login.
+    pub sheet_at: Option<[f64; 2]>,
+    pub show_date: bool,
+    /// A line of the user's own below the clock.
+    pub text: String,
+}
+
+/// Longest `lock.text` in characters.
+pub const LOCK_TEXT_MAX: usize = 80;
+/// Smallest and largest `lock.clock_size`.
+pub const LOCK_CLOCK_SIZES: (f64, f64) = (0.5, 1.8);
+
+impl Default for LockConfig {
+    fn default() -> Self {
+        LockConfig {
+            background: LockBackground::Desktop,
+            wallpaper: None,
+            photos: Vec::new(),
+            clock: LockClock::Serif,
+            clock_format: LockFormat::Line,
+            position: LockPosition::Center,
+            sheet: ColorScheme::Dark,
+            match_picture: true,
+            accent: LockAccent::Terracotta,
+            clock_color: None,
+            clock_size: 1.0,
+            clock_at: None,
+            sheet_at: None,
+            show_date: true,
+            text: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionConfig {
@@ -883,6 +1026,7 @@ pub struct GlazeConfig {
     pub panel: PanelConfig,
     pub launcher: LauncherConfig,
     pub desktop: DesktopConfig,
+    pub lock: LockConfig,
     pub session: SessionConfig,
     pub shell: ShellConfig,
     pub motion: MotionConfig,
@@ -900,6 +1044,7 @@ impl Default for GlazeConfig {
             panel: PanelConfig::default(),
             launcher: LauncherConfig::default(),
             desktop: DesktopConfig::default(),
+            lock: LockConfig::default(),
             session: SessionConfig::default(),
             shell: ShellConfig::default(),
             motion: MotionConfig::default(),

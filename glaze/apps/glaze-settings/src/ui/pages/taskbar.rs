@@ -12,6 +12,7 @@ use glaze_common::config::{
 
 use crate::catalog::Page;
 use crate::store::{value_of, Change, Doc};
+use crate::ui::popup::PopUp;
 use crate::ui::widgets::{self, Card, OrderItem, PageBuilder};
 use crate::ui::App;
 use crate::validate;
@@ -353,7 +354,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 .map(|i| toml::Value::String(i.key.clone()))
                 .collect();
             if !items.iter().any(|i| i.on && i.key == "start") {
-                a.toast("Without the Start button the menu is only reachable by keyboard (Super+Space).", false);
+                a.toast("Without the Start button the menu is only reachable by keyboard (Super+Space).");
             }
             a.set(
                 Doc::Main,
@@ -567,23 +568,26 @@ pub fn build(app: &App) -> gtk::Widget {
             "Taskbar on {name}"
         ))]);
         let edges = ["Inherit edge", "Top", "Bottom", "Left", "Right"];
-        let edge = gtk::DropDown::from_strings(&edges);
-        edge.set_selected(match o.position {
-            None => 0,
-            Some(PanelPosition::Top) => 1,
-            Some(PanelPosition::Bottom) => 2,
-            Some(PanelPosition::Left) => 3,
-            Some(PanelPosition::Right) => 4,
-        });
+        let edge = PopUp::new(
+            &edges,
+            match o.position {
+                None => 0,
+                Some(PanelPosition::Top) => 1,
+                Some(PanelPosition::Bottom) => 2,
+                Some(PanelPosition::Left) => 3,
+                Some(PanelPosition::Right) => 4,
+            },
+        );
         edge.update_property(&[gtk::accessible::Property::Label(&format!("Edge on {name}"))]);
-        let dens =
-            gtk::DropDown::from_strings(&["Inherit density", "Compact", "Normal", "Comfortable"]);
-        dens.set_selected(match o.density {
-            None => 0,
-            Some(Density::Compact) => 1,
-            Some(Density::Normal) => 2,
-            Some(Density::Comfortable) => 3,
-        });
+        let dens = PopUp::new(
+            &["Inherit density", "Compact", "Normal", "Comfortable"],
+            match o.density {
+                None => 0,
+                Some(Density::Compact) => 1,
+                Some(Density::Normal) => 2,
+                Some(Density::Comfortable) => 3,
+            },
+        );
         dens.update_property(&[gtk::accessible::Property::Label(&format!(
             "Density on {name}"
         ))]);
@@ -619,10 +623,7 @@ pub fn build(app: &App) -> gtk::Widget {
         });
         let n2 = name.clone();
         let a = app.clone();
-        edge.connect_selected_notify(move |d| {
-            if a.building.get() {
-                return;
-            }
+        edge.connect_picked(move |_, index| {
             let p = format!("panel.monitors.{n2}.position");
             let vals = [
                 PanelPosition::Top,
@@ -630,7 +631,7 @@ pub fn build(app: &App) -> gtk::Widget {
                 PanelPosition::Left,
                 PanelPosition::Right,
             ];
-            let _ = match d.selected() {
+            let _ = match index {
                 0 => a.remove(Doc::Main, &p, &format!("Edge on {n2}: inherit")),
                 i => a.set(
                     Doc::Main,
@@ -642,13 +643,10 @@ pub fn build(app: &App) -> gtk::Widget {
         });
         let n3 = name.clone();
         let a = app.clone();
-        dens.connect_selected_notify(move |d| {
-            if a.building.get() {
-                return;
-            }
+        dens.connect_picked(move |_, index| {
             let p = format!("panel.monitors.{n3}.density");
             let vals = [Density::Compact, Density::Normal, Density::Comfortable];
-            let _ = match d.selected() {
+            let _ = match index {
                 0 => a.remove(Doc::Main, &p, &format!("Density on {n3}: inherit")),
                 i => a.set(
                     Doc::Main,

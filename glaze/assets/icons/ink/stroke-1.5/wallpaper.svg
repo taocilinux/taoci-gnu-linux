@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<title>Wallpaper</title>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<rect class="glaze-fill" x="3.5" y="4.5" width="17" height="15" rx="1.5" fill="currentColor" fill-opacity="0" stroke="none"/>
+<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/>
+<circle cx="8.5" cy="9.25" r="1.5"/>
+<path d="M4 17L9 13L12 15.5L16 11.5L20 15.5"/>
+</g></svg>

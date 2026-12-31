@@ -32,6 +32,7 @@ struct Label {
     text: String,
     width: i32,
     color: Rgba,
+    scale: i32,
     buffer: MemoryRenderBuffer,
 }
 
@@ -46,16 +47,17 @@ impl Labels {
         text: &str,
         width: i32,
         color: Rgba,
+        scale: i32,
         font: Option<&ab_glyph::FontVec>,
     ) -> Option<MemoryRenderBuffer> {
         let mut labels = self.0.borrow_mut();
         if let Some(label) = labels
             .iter()
-            .find(|l| l.text == text && l.width == width && l.color == color)
+            .find(|l| (&*l.text, l.width, l.color, l.scale) == (text, width, color, scale))
         {
             return Some(label.buffer.clone());
         }
-        let mut canvas = crate::frame::Canvas::new(width, TITLE);
+        let mut canvas = crate::frame::Canvas::scaled(width, TITLE, scale);
         if text == "×" {
             let x = f64::from(width) / 2.;
             canvas.line((x - 4., 9.), (x + 4., 17.), 1.6, color);
@@ -75,8 +77,8 @@ impl Labels {
         let buffer = MemoryRenderBuffer::from_slice(
             &canvas.data,
             Fourcc::Argb8888,
-            (width, TITLE),
-            1,
+            (canvas.width, canvas.height),
+            scale,
             Transform::Normal,
             None,
         );
@@ -87,6 +89,7 @@ impl Labels {
             text: text.to_owned(),
             width,
             color,
+            scale,
             buffer: buffer.clone(),
         });
         Some(buffer)
@@ -286,7 +289,7 @@ pub(crate) fn set_open(state: &mut State, open: bool) -> bool {
     if state.locked || (open && !state.overview && state.pointer.is_grabbed()) {
         return false;
     }
-    state.snap_panel = None;
+    super::snap_ui::dismiss(state);
     if open != state.overview || state.overview_drag.is_some() {
         if open && !state.overview {
             // Dismiss the shell's ungrabbed Start/Search popover before
@@ -421,10 +424,8 @@ pub(crate) fn elements(
         if r.w < 12 || r.h < 17 {
             return;
         }
-        let Some(buffer) =
-            state
-                .overview_labels
-                .buffer(text, r.w, palette.text, state.title_font.as_ref())
+        let (labels, k) = (&state.overview_labels, state.pixel_scale());
+        let Some(buffer) = labels.buffer(text, r.w, palette.text, k, state.title_font.as_ref())
         else {
             return;
         };
@@ -449,7 +450,7 @@ pub(crate) fn elements(
                 thumbnail(
                     renderer,
                     out,
-                    state,
+                    &state.windows,
                     id,
                     inset(preview, 3),
                     scale,
@@ -552,7 +553,7 @@ pub(crate) fn elements(
             thumbnail(
                 renderer,
                 out,
-                state,
+                &state.windows,
                 &recent.id,
                 Rect::new(
                     rect.x + 6,
@@ -700,14 +701,14 @@ pub(crate) fn elements(
 pub(super) fn thumbnail(
     renderer: &mut GlesRenderer,
     out: &mut Vec<GlazeElement>,
-    state: &State,
+    windows: &[crate::state::WindowEntry],
     id: &str,
     area: Rect,
     scale: f64,
     off: (f64, f64),
     opacity: f32,
 ) {
-    let Some(entry) = state.entry_for_id(id).map(|i| &state.windows[i]) else {
+    let Some(entry) = windows.iter().find(|w| w.id.as_deref() == Some(id)) else {
         return;
     };
     let geo = entry.window.geometry();

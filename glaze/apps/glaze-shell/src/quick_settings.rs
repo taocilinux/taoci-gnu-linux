@@ -54,7 +54,7 @@ fn slider(kind: Level, initial: u32) -> gtk4::Box {
     let value = gtk4::Label::new(Some(&format!("{initial}%")));
     value.set_width_chars(5);
     value.set_xalign(1.);
-    row.append(&scale);
+    row.append(&crate::knobs::slider(&scale));
     row.append(&value);
     // Run at most one write per control. A drag replaces the pending value.
     let pending = Rc::new(Cell::new(None));
@@ -121,7 +121,7 @@ fn radio(pop: &gtk4::Popover, kind: Kind, title: &'static str) -> gtk4::Box {
     switch.update_property(&[gtk4::accessible::Property::Label(title)]);
     switch.set_sensitive(false);
     row.append(&label);
-    row.append(&switch);
+    row.append(&crate::knobs::switch(&switch));
     let shown = row.clone();
     glib::spawn_future_local(async move {
         let result = async {

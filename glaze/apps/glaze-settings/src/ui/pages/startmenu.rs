@@ -38,7 +38,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &layouts.map(|(_, label)| label.to_string()),
         selected,
         None,
-        false,
         move |a, i| {
             a.set(
                 Doc::Main,
@@ -229,37 +228,29 @@ pub fn build(app: &App) -> gtk::Widget {
     let mut labels = vec!["Choose an app to pin…".to_string()];
     labels.extend(visible.iter().map(|a| a.name.clone()));
     let ids: Vec<String> = visible.iter().map(|a| a.id.clone()).collect();
-    let (r, dd) = widgets::dropdown(
-        app,
-        "launcher.pinned",
-        &labels,
-        0,
-        None,
-        true,
-        move |a, i| {
-            if i == 0 {
-                return Ok(());
-            }
-            let mut cur = a.cfg().launcher.pinned;
-            cur.push(ids[i - 1].clone());
-            let v: Vec<toml::Value> = cur.into_iter().map(toml::Value::String).collect();
-            a.apply(
-                vec![
-                    crate::store::Change::Set(
-                        Doc::Main,
-                        "launcher.pinned".into(),
-                        toml::Value::Array(v),
-                    ),
-                    crate::store::Change::Set(Doc::Main, "panel.default_pins".into(), false.into()),
-                ],
-                "Pin app",
-                false,
-            )?;
-            let a2 = a.clone();
-            gtk::glib::idle_add_local_once(move || a2.rebuild(Some("launcher.pinned")));
-            Ok(())
-        },
-    );
+    let (r, dd) = widgets::dropdown(app, "launcher.pinned", &labels, 0, None, move |a, i| {
+        if i == 0 {
+            return Ok(());
+        }
+        let mut cur = a.cfg().launcher.pinned;
+        cur.push(ids[i - 1].clone());
+        let v: Vec<toml::Value> = cur.into_iter().map(toml::Value::String).collect();
+        a.apply(
+            vec![
+                crate::store::Change::Set(
+                    Doc::Main,
+                    "launcher.pinned".into(),
+                    toml::Value::Array(v),
+                ),
+                crate::store::Change::Set(Doc::Main, "panel.default_pins".into(), false.into()),
+            ],
+            "Pin app",
+            false,
+        )?;
+        let a2 = a.clone();
+        gtk::glib::idle_add_local_once(move || a2.rebuild(Some("launcher.pinned")));
+        Ok(())
+    });
     dd.update_property(&[gtk::accessible::Property::Label("Pin an app")]);
     r.root.append(&ol.list);
     // With the default pins the note on top says what the taskbar shows.

@@ -205,6 +205,7 @@ struct Menu {
 
 /// What a row of an app button's menu does.
 enum TaskCommand {
+    Show(String),
     Launch(String),
     Pin(bool),
     Close,
@@ -334,6 +335,10 @@ pub struct CoreShell {
     scroll: i32,
     menu: Option<Menu>,
     menu_task: String,
+    /// The menu came up by hovering, so it goes when the pointer does.
+    menu_hovered: bool,
+    /// Clicked since the pointer got here, so resting lists nothing.
+    clicked: bool,
     popup_hits: Option<[PopupHit; 4]>,
     clock: (String, String),
     /// Year, month and day.
@@ -358,6 +363,7 @@ pub struct CoreShell {
     serial: u64,
     dirty: bool,
     layers_dirty: bool,
+    split: bool,
 }
 
 /// `Exec=` without desktop-entry field codes (`%f`, `%U`, ...).
@@ -590,6 +596,8 @@ impl CoreShell {
             scroll: 0,
             menu: None,
             menu_task: String::new(),
+            menu_hovered: false,
+            clicked: false,
             popup_hits: None,
             clock: local_clock(),
             today: today(),
@@ -612,6 +620,7 @@ impl CoreShell {
             serial: 0,
             dirty: true,
             layers_dirty: false,
+            split: false,
         };
         s.logo = load_logo();
         s.tasks = merge_tasks(&s.pinned, &[], RunningPolicy::Merge);
@@ -638,6 +647,65 @@ impl CoreShell {
 
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()
+    }
+
+    /// Leave the hover fill of menu and Start rows and the marks under running
+    /// apps to the caller, which can then move them. See [`Self::highlight`].
+    pub fn set_split(&mut self, on: bool) {
+        if self.split != on {
+            self.split = on;
+            self.layers.clear();
+            self.dirty = true;
+            self.layers_dirty = true;
+        }
+    }
+
+    /// The row under the pointer, or the one whose submenu is open.
+    pub fn highlight(&self, group: Group) -> Option<Rect> {
+        let row = |target: Option<Target>| {
+            self.elems.iter().find(|e| {
+                e.group == group
+                    && Some(e.target) == target
+                    && matches!(
+                        e.target,
+                        Target::Row(_) | Target::MenuRow(_) | Target::SubRow(_)
+                    )
+            })
+        };
+        let open = self.menu.and_then(|m| m.sub).map(Target::MenuRow);
+        row(self.hover).or_else(|| row(open)).map(|e| e.rect)
+    }
+
+    /// Like [`Self::highlight`], but between two rows, say on a letter, it is the
+    /// row nearest to the pointer. So a highlight that moves never has to stop.
+    pub fn highlight_near(&self, group: Group, x: f64, y: f64) -> Option<Rect> {
+        if let Some(rect) = self.highlight(group) {
+            return Some(rect);
+        }
+        if !matches!(
+            self.hover,
+            Some(Target::Heading(_) | Target::StartBg | Target::MenuBg)
+        ) {
+            return None;
+        }
+        let y = y - self.popup_offset(group)?;
+        let away = |r: &Rect| {
+            let (top, bottom) = (f64::from(r.y), f64::from(r.y + r.h));
+            (top - y).max(y - bottom).max(0.0)
+        };
+        self.elems
+            .iter()
+            .filter(|e| {
+                e.group == group
+                    && matches!(
+                        e.target,
+                        Target::Row(_) | Target::MenuRow(_) | Target::SubRow(_)
+                    )
+            })
+            .map(|e| e.rect)
+            .filter(|r| x >= f64::from(r.x) && x < f64::from(r.x + r.w))
+            .filter(|r| away(r) <= f64::from(HEAD_H))
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
     }
 
     /// Open the context menu at an output-local point on the empty desktop.
@@ -730,6 +798,19 @@ impl CoreShell {
 
     pub fn windows(&self) -> &[WindowInfo] {
         &self.windows
+    }
+
+    /// Every window with a button on the taskbar, and where its icon sits.
+    pub fn task_icons(&mut self) -> Vec<(String, Rect)> {
+        self.refresh_layout();
+        let mut out = Vec::new();
+        for e in &self.elems {
+            if let Target::Task(i) = e.target {
+                let icon = Rect::new(e.rect.x, e.rect.y, BTN_W.min(e.rect.w), e.rect.h);
+                out.extend(self.tasks[i].window_ids.iter().map(|id| (id.clone(), icon)));
+            }
+        }
+        out
     }
 
     /// The live windows, as the control socket reports them.
@@ -1140,7 +1221,7 @@ impl CoreShell {
 
     fn menu_layout(&self, m: Menu) -> Option<MenuLayout> {
         let sw = self.size.0;
-        let bottom = self.bar_y() - 4;
+        let bottom = self.bar_y();
         let rows = self.menu_rows(m.kind).len() as i32;
         let row_h = ((bottom - 8) / rows.max(3)).min(MENU_ROW);
         if sw < 6 || row_h < 1 {
@@ -1292,6 +1373,15 @@ impl CoreShell {
         let Some(task) = self.tasks.iter().find(|t| t.app_id == self.menu_task) else {
             return rows;
         };
+        if task.window_ids.len() > 1 {
+            for w in &self.windows {
+                if task.window_ids.contains(&w.id) {
+                    let note = if w.minimized { "  (minimised)" } else { "" };
+                    let show = TaskCommand::Show(w.id.clone());
+                    rows.push((format!("{}{note}", w.title), show));
+                }
+            }
+        }
         if let Some(app) = self.app_of(&task.app_id) {
             rows.push((
                 app.name.clone(),
@@ -1311,9 +1401,44 @@ impl CoreShell {
         rows
     }
 
+    fn open_task_menu(&mut self, i: usize) {
+        let button = self.elems.iter().find(|e| e.target == Target::Task(i));
+        if let (Some(task), Some(e)) = (self.tasks.get(i), button) {
+            self.menu_task = task.app_id.clone();
+            self.menu = Some(Menu {
+                kind: MenuKind::Task,
+                x: e.rect.x + e.rect.w / 2,
+                y: 0,
+                sub: None,
+            });
+            self.dirty = true;
+        }
+    }
+
+    /// The button under the pointer, when resting there should list its windows.
+    pub fn resting(&self) -> Option<usize> {
+        let Some(Target::Task(i)) = self.hover else {
+            return None;
+        };
+        let free = !self.clicked && self.menu.is_none() && self.panel.is_none() && !self.start_open;
+        let several = self.tasks.get(i).is_some_and(|t| t.window_ids.len() > 1);
+        (free && several).then_some(i)
+    }
+
+    /// The pointer has rested on button `i`.
+    pub fn rested(&mut self, i: usize) -> bool {
+        let due = self.resting() == Some(i);
+        if due {
+            self.open_task_menu(i);
+            self.menu_hovered = true;
+        }
+        due
+    }
+
     fn run_task_command(&mut self, row: usize) -> Option<Action> {
         let (_, command) = self.task_menu().into_iter().nth(row)?;
         match command {
+            TaskCommand::Show(id) => return Some(Action::Activate(id)),
             TaskCommand::Launch(cmd) => return Some(Action::Launch(cmd)),
             TaskCommand::Pin(on) => self.set_pinned(on),
             TaskCommand::Close => {
@@ -1528,6 +1653,7 @@ impl CoreShell {
                     );
                 }
                 match state {
+                    _ if self.split => {}
                     2 => draw::fill(&mut pm, 0.0, h - 2.0, w, 2.0, pal::ACCENT),
                     1 => draw::fill(&mut pm, 0.0, h - 2.0, w, 2.0, pal::RUNNING),
                     _ => {}
@@ -1624,7 +1750,7 @@ impl CoreShell {
                 selected,
                 ..
             } => {
-                if *selected || *hover {
+                if *selected || (*hover && !self.split) {
                     let fill = if *selected {
                         pal::ACTIVE
                     } else {
@@ -1664,7 +1790,7 @@ impl CoreShell {
                 hover,
                 ..
             } => {
-                if *sel || *hover {
+                if (*sel || *hover) && !self.split {
                     draw::fill(&mut pm, 0.0, 0.0, w, h, pal::HOVER);
                 }
                 let lh = Painter::line_height(13.0);
@@ -1761,7 +1887,23 @@ impl CoreShell {
             self.pressed_row = None;
         }
         let mut changed = t != self.hover;
+        self.clicked &= !changed;
         self.hover = t;
+        if self.menu_hovered && self.menu.is_some() {
+            let inside = match t {
+                Some(Target::MenuBg | Target::MenuRow(_)) => true,
+                Some(Target::Task(i)) => {
+                    let task = self.tasks.get(i);
+                    task.is_some_and(|t| t.app_id == self.menu_task)
+                }
+                _ => false,
+            };
+            if !inside {
+                self.menu = None;
+                self.menu_hovered = false;
+                changed = true;
+            }
+        }
         if let Some(m) = self.menu.filter(|m| m.kind == MenuKind::Taskbar) {
             let sub = match t {
                 Some(Target::MenuRow(i)) => Some(i),
@@ -1968,28 +2110,24 @@ impl CoreShell {
         };
         self.dirty = true;
         self.hover = Some(t);
+        self.menu_hovered = false;
+        self.clicked = true;
         let mut actions = Vec::new();
         let on_bar = self.on_taskbar(x, y);
         if button == PointerButton::Right {
             if on_bar {
                 self.dismiss();
                 self.hover = Some(t);
-                let (mut kind, mut anchor) = (MenuKind::Taskbar, x as i32);
                 if let Target::Task(i) = t {
-                    if let Some(task) = self.tasks.get(i) {
-                        self.menu_task = task.app_id.clone();
-                    }
-                    let button = self.elems.iter().find(|e| e.target == t);
-                    if let Some(r) = button.map(|e| e.rect) {
-                        (kind, anchor) = (MenuKind::Task, r.x + r.w / 2);
-                    }
+                    self.open_task_menu(i);
+                } else {
+                    self.menu = Some(Menu {
+                        kind: MenuKind::Taskbar,
+                        x: x as i32,
+                        y: 0,
+                        sub: None,
+                    });
                 }
-                self.menu = Some(Menu {
-                    kind,
-                    x: anchor,
-                    y: 0,
-                    sub: None,
-                });
             }
             return Outcome {
                 consumed: true,
@@ -2011,12 +2149,17 @@ impl CoreShell {
             Target::ShowDesktop => actions.push(Action::ShowDesktop),
             Target::Task(i) => {
                 if let Some(task) = self.tasks.get(i) {
-                    if let Some(id) = task.window_ids.first() {
-                        if task.focused {
-                            actions.push(Action::Minimize(id.clone()));
-                        } else {
-                            actions.push(Action::Activate(id.clone()));
-                        }
+                    // The last of its windows that is minimised comes back, or
+                    // else the one in front goes.
+                    let ids = &task.window_ids;
+                    let own = self.windows.iter().rev();
+                    let own: Vec<_> = own.filter(|w| ids.contains(&w.id)).collect();
+                    if let Some(w) = own.iter().find(|w| w.minimized) {
+                        actions.push(Action::Activate(w.id.clone()));
+                    } else if let Some(w) = own.iter().find(|w| w.focused) {
+                        actions.push(Action::Minimize(w.id.clone()));
+                    } else if let Some(w) = own.first() {
+                        actions.push(Action::Activate(w.id.clone()));
                     } else if let Some(a) = self.apps.iter().find(|a| a.id == task.app_id) {
                         actions.push(Action::Launch(strip_field_codes(&a.exec)));
                     }
@@ -2151,6 +2294,67 @@ mod tests {
     }
 
     #[test]
+    fn every_window_knows_its_taskbar_icon() {
+        let mut s = shell();
+        s.set_windows(vec![
+            window("1", "htop"),
+            window("2", "htop"),
+            window("3", "odd"),
+        ]);
+        let icons = s.task_icons();
+        let at = |id: &str| icons.iter().find(|(i, _)| i == id).unwrap().1;
+        assert_eq!(icons.len(), 3);
+        assert_eq!(at("1"), at("2"), "one button for both");
+        assert!(at("3").x >= at("1").x + at("1").w);
+        let n = s.pinned.len();
+        let (x, y) = target_point(&mut s, Target::Task(n));
+        assert_eq!(at("1").y, s.bar_y());
+        assert!(at("1").x as f64 <= x && at("1").contains(at("1").x as f64 + 1.0, y));
+        s.set_windows(vec![window("3", "odd")]);
+        assert_eq!(s.task_icons().len(), 1);
+    }
+
+    #[test]
+    fn a_button_with_several_windows() {
+        let mut s = shell();
+        let mut hidden = window("1", "htop");
+        hidden.minimized = true;
+        let mut front = window("2", "htop");
+        front.focused = true;
+        s.set_windows(vec![hidden, front]);
+        let n = s.pinned.len();
+        let (x, y) = target_point(&mut s, Target::Task(n));
+        // A click brings the minimised one back, the next one sends it away.
+        let click = |s: &mut CoreShell| s.pointer_press(x, y, PointerButton::Left).actions;
+        assert_eq!(click(&mut s), [Action::Activate("1".into())]);
+        let mut windows = vec![window("2", "htop"), window("1", "htop")];
+        windows[1].focused = true;
+        s.set_windows(windows);
+        assert_eq!(click(&mut s), [Action::Minimize("1".into())]);
+        assert!(!s.menu_open());
+        assert_eq!(s.resting(), None, "no list right after a click");
+        // A right click lists both.
+        s.pointer_press(x, y, PointerButton::Right);
+        assert_eq!(s.menu_rows(MenuKind::Task)[..2], ["2", "1"]);
+        let row = target_point(&mut s, Target::MenuRow(0));
+        s.pointer_press(row.0, row.1, PointerButton::Left);
+        let picked = s.pointer_release(Some(row));
+        assert_eq!(picked, Some(Action::Activate("2".into())));
+        assert!(!s.menu_open());
+        s.pointer_motion(5.0, 5.0);
+        // Resting on it does too, until the pointer goes.
+        s.pointer_motion(x, y);
+        assert_eq!(s.resting(), Some(n));
+        assert!(s.rested(n) && s.menu_open());
+        let row = target_point(&mut s, Target::MenuRow(0));
+        s.pointer_motion(row.0, row.1);
+        assert!(s.menu_open());
+        s.pointer_motion(5.0, 5.0);
+        assert!(!s.menu_open());
+        assert!(!s.rested(n));
+    }
+
+    #[test]
     fn app_buttons_pin_unpin_and_close_from_their_menu() {
         let mut s = shell();
         s.set_windows(vec![
@@ -2180,17 +2384,17 @@ mod tests {
         assert_eq!(rows(&mut s, htop + 1), ["Close window"]);
         assert_eq!(
             rows(&mut s, htop),
-            ["Htop", "Pin to taskbar", "Close all windows"]
+            ["1", "2", "Htop", "Pin to taskbar", "Close all windows"]
         );
-        assert_eq!(choose(&mut s, 0), Some(Action::Launch("htop".into())));
+        assert_eq!(choose(&mut s, 2), Some(Action::Launch("htop".into())));
         rows(&mut s, htop);
-        assert_eq!(choose(&mut s, 2), None);
+        assert_eq!(choose(&mut s, 4), None);
         assert_eq!(
             s.take_actions(),
             [Action::Close("1".into()), Action::Close("2".into())]
         );
         rows(&mut s, htop);
-        choose(&mut s, 1);
+        choose(&mut s, 3);
         assert_eq!(s.config().pinned.last().unwrap(), "htop");
         assert!(s.tasks[htop].pinned && s.tasks[htop].running);
 
@@ -2429,6 +2633,69 @@ mod tests {
             .rect;
         assert_eq!(parent.x + parent.w, 1280);
         assert!(parent.y >= 0 && parent.y + parent.h <= s.bar_y());
+    }
+
+    #[test]
+    fn a_split_shell_reports_the_highlight_instead_of_painting_it() {
+        let mut s = shell();
+        assert!(s.open_desktop_menu(600.0, 240.0));
+        s.layers();
+        assert_eq!(s.highlight(Group::Menu), None);
+        let picture = |s: &mut CoreShell| {
+            let layers = s.layers();
+            let row = layers.iter().filter(|l| l.group == Group::Menu).nth(1);
+            row.expect("a row").pixmap.data().to_vec()
+        };
+        let plain = picture(&mut s);
+        s.pointer_motion(620.0, 250.0);
+        assert_ne!(picture(&mut s), plain);
+        s.set_split(true);
+        assert_eq!(picture(&mut s), plain);
+        let rect = s.highlight(Group::Menu).expect("a highlight");
+        assert!(rect.contains(620.0, 250.0));
+        assert_eq!(s.highlight(Group::Start), None);
+    }
+
+    #[test]
+    fn a_letter_keeps_the_highlight_on_the_nearest_row() {
+        let mut s = shell();
+        s.toggle_start();
+        s.layers();
+        let rows: Vec<Rect> = s
+            .elems
+            .iter()
+            .filter(|e| matches!(e.target, Target::Row(_)))
+            .map(|e| e.rect)
+            .collect();
+        let x = f64::from(rows[0].x + 20);
+        let (first, last) = (rows[0], rows[rows.len() - 1]);
+        for y in first.y..last.y + last.h {
+            let y = f64::from(y);
+            s.pointer_motion(x, y);
+            let r = s.highlight_near(Group::Start, x, y).expect("a highlight");
+            let away = (f64::from(r.y) - y).max(y - f64::from(r.y + r.h));
+            assert!(away <= f64::from(HEAD_H) / 2.0 + 1.0);
+        }
+        // Beside the list there is none.
+        let x = f64::from(rows[0].x - 12);
+        s.pointer_motion(x, f64::from(first.y) + 5.0);
+        let y = f64::from(first.y) + 5.0;
+        assert_eq!(s.highlight_near(Group::Start, x, y), None);
+    }
+
+    #[test]
+    fn taskbar_menus_sit_on_the_taskbar() {
+        let mut s = shell();
+        let y = f64::from(s.bar_y()) + 10.0;
+        // The start button, and an empty part of the bar.
+        for x in [10.0, 800.0] {
+            s.pointer_press(x, y, PointerButton::Right);
+            let layers = s.layers();
+            let menu = layers.iter().find(|l| l.group == Group::Menu);
+            let rect = menu.expect("a menu").rect;
+            assert_eq!(rect.y + rect.h, s.bar_y(), "at {x}");
+            s.dismiss();
+        }
     }
 
     #[test]

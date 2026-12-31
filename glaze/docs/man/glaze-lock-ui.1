@@ -1,0 +1,100 @@
+.TH GLAZE-LOCK-UI 1 "2026-12-27" "Glaze 0.2.1" "Glaze User Commands"
+.SH NAME
+glaze-lock-ui \- the Glaze lock screen
+.SH SYNOPSIS
+.B glaze-lock-ui
+.RB [ \-f " | " \-\-preview ]
+.SH DESCRIPTION
+Locks the Wayland session it runs in and shows the clock, the user and a
+password field. It starts with only the picture and the clock, a click or a key
+brings up the password field and Escape puts it away. The session unlocks once
+PAM accepts the password. The Glaze compositor starts it for Super+L, the Lock menu entry, sleep and
+.BR "loginctl lock-session" .
+.PP
+Return unlocks. Escape or Ctrl+U clears the field.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-daemonize
+Return once the screen is locked.
+.TP
+.B \-\-preview
+Write a picture of the lock screen to standard output, as a PNG. Locks nothing.
+.TP
+.BR \-h ", " \-\-help
+Show a short help.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH EXIT STATUS
+0 once unlocked, or with
+.B \-f
+once locked. 1 when the screen could not be locked.
+.SH FILES
+.TP
+.I /etc/pam.d/glaze-lock
+The PAM service. Without it the lock screen uses
+.BR swaylock 's
+service, then
+.BR login 's.
+.TP
+.I ~/.config/glaze/config.toml
+The look, in the
+.B [lock]
+section. Settings has a Lock screen page for it.
+.RS
+.PP
+.B background
+= "desktop", "glaze" (the paper hills of the login screen) or "custom"
+.br
+.B wallpaper
+= path of a JPEG, PNG or SVG, for "custom"
+.br
+.B photos
+= paths of the photos Settings offers
+.br
+.B clock
+= "serif", "sans" or "hidden"
+.br
+.B position
+= "left", "center" or "right"
+.br
+.B clock_color
+= "#RRGGBB" of the clock, the date and the text
+.br
+.B clock_format
+= "line", "wide", "tall" or "stacked"
+.br
+.B clock_size
+= 0.5 to 1.8, 1 suits the screen
+.br
+.B show_date
+= true or false
+.br
+.B text
+= a line below the clock, up to 80 characters
+.br
+.BR clock_at ", " sheet_at
+= [x, y], the middle of the clock or the login as a share of the
+screen, in place of
+.B position
+.br
+.B sheet
+= "dark" or "light"
+.br
+.B match_picture
+= true or false, colours the password field and its button like the picture
+and wins over
+.B accent
+.br
+.B accent
+= "terracotta" or "desktop"
+.PP
+The first value is the default. The clock follows
+.BR panel.clock_24h .
+.RE
+.SH ENVIRONMENT
+.TP
+.B GLAZE_LOCKER
+A shell command the compositor runs instead of this program.
+.SH SEE ALSO
+.BR glaze-compositor (1)

@@ -160,7 +160,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &["None", "Subtle", "Standard", "Pronounced"].map(str::to_string),
         movement,
         None,
-        false,
         |a, i| {
             a.set(
                 Doc::Main,

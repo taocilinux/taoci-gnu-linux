@@ -22,7 +22,7 @@ use crate::ink::{self, Glyph};
 pub const TASKBAR_VARIANT: &str = "stroke-1.25";
 
 thread_local! {
-    static CACHE: RefCell<HashMap<(String, i32, String, String), gdk::Texture>> =
+    static CACHE: RefCell<HashMap<(String, i32, i32, String, String), gdk::Texture>> =
         RefCell::new(HashMap::new());
     static DIRS: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
 }
@@ -80,15 +80,31 @@ fn source(name: &str, variant: &str) -> Option<String> {
         .find_map(|p| std::fs::read_to_string(p).ok())
 }
 
-/// Render `svg` to a texture at `size` px.
+/// Pixels to a unit on the sharpest screen. A picture is made with this many
+/// and shown at its size in units.
+pub fn density() -> i32 {
+    let Some(display) = gdk::Display::default() else {
+        return 1;
+    };
+    let monitors = display.monitors();
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i)?.downcast::<gdk::Monitor>().ok())
+        .map(|m| m.scale_factor())
+        .max()
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
+
+/// Render `svg` to a texture at `size` units.
 pub fn render_svg(svg: &str, size: i32) -> Option<gdk::Texture> {
     render_svg_size(svg, size, size)
 }
 
-/// Render `svg` to a texture of `w` x `h` px.
+/// Render `svg` to a texture of `w` x `h` units.
 pub fn render_svg_size(svg: &str, w: i32, h: i32) -> Option<gdk::Texture> {
     let loader = gdk_pixbuf::PixbufLoader::with_type("svg").ok()?;
-    loader.set_size(w, h);
+    let k = density();
+    loader.set_size(w * k, h * k);
     loader.write(svg.as_bytes()).ok()?;
     loader.close().ok()?;
     let pixbuf = loader.pixbuf()?;
@@ -100,7 +116,7 @@ pub fn render_svg_size(svg: &str, w: i32, h: i32) -> Option<gdk::Texture> {
 pub fn texture(name: &str, size: i32, color: Color, accent: Option<Color>) -> Option<gdk::Texture> {
     let hex = color.to_rgb().to_hex();
     let acc = accent.map(|c| c.to_rgb().to_hex()).unwrap_or_default();
-    let key = (name.to_string(), size, hex.clone(), acc.clone());
+    let key = (name.to_string(), size, density(), hex.clone(), acc.clone());
     if let Some(t) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return Some(t);
     }
@@ -206,7 +222,7 @@ pub fn glaze_mark(size: i32, color: Color, stroke: f64) -> gtk4::Widget {
 /// The distribution mark alone, cropped to what is drawn, fitted in a
 /// `px` square and drawn in `fg` (its alpha; light marks keep their shading).
 pub fn distro_mark(mark: &std::path::Path, px: i32, fg: Color) -> Option<gdk::Texture> {
-    let inner = px;
+    let inner = px * density();
     // Crop the mark to what is drawn (menu icons carry wide margins), then
     // fit it in the square, so its strokes stay readable at taskbar size.
     let full = gdk_pixbuf::Pixbuf::from_file_at_scale(mark, 256, 256, true).ok()?;
@@ -291,7 +307,8 @@ pub fn brand(cfg: &BrandingConfig) -> Brand {
 
 /// A user-chosen image file (`[branding] logo = <path>`), aspect preserved.
 fn file_logo(path: &std::path::Path, size: i32) -> Option<gtk4::Widget> {
-    let pb = gdk_pixbuf::Pixbuf::from_file_at_scale(path, size, size, true).ok()?;
+    let pb = gdk_pixbuf::Pixbuf::from_file_at_scale(path, size * density(), size * density(), true)
+        .ok()?;
     Some(picture(&gdk::Texture::for_pixbuf(&pb), size))
 }
 
@@ -332,7 +349,7 @@ fn theme_icon(name: &str, size: i32) -> Option<gtk4::Widget> {
         name,
         &[],
         size,
-        1,
+        density(),
         gtk4::TextDirection::None,
         gtk4::IconLookupFlags::empty(),
     );

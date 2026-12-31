@@ -34,7 +34,11 @@ pub mod core_shell;
 #[cfg(target_os = "linux")]
 pub mod cursor;
 #[cfg(target_os = "linux")]
+pub mod flight;
+#[cfg(target_os = "linux")]
 pub mod foreign_toplevel;
+#[cfg(target_os = "linux")]
+pub mod glass;
 #[cfg(target_os = "linux")]
 pub mod handlers;
 #[cfg(target_os = "linux")]
@@ -43,10 +47,13 @@ pub mod input;
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub mod logind;
+pub mod pop;
 #[cfg(target_os = "linux")]
 pub mod render;
 #[cfg(target_os = "linux")]
 pub mod screencopy;
+#[cfg(target_os = "linux")]
+pub mod soft;
 #[cfg(target_os = "linux")]
 pub mod state;
 #[cfg(target_os = "linux")]

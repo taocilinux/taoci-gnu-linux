@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 use glaze_desktop::icons::{DesktopIcon, IconTarget};
 use glaze_desktop::selection::Selection;
+use glaze_motion::sysanim::{Motion, Spring};
 use glaze_service::registry::AppRegistry;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
@@ -163,6 +164,14 @@ fn collect(extra: Vec<DesktopIcon>) -> Vec<DesktopIcon> {
     v
 }
 
+/// Where an icon belongs.
+fn spot(it: &Item) -> [f32; 2] {
+    [
+        (MARGIN + it.col.get() * CELL_W) as f32,
+        (MARGIN + it.row.get() * CELL_H) as f32,
+    ]
+}
+
 impl DesktopIcons {
     pub fn new(
         registry: Rc<AppRegistry>,
@@ -282,11 +291,8 @@ impl DesktopIcons {
     }
 
     fn place(&self, it: &Item) {
-        let (x, y) = (
-            MARGIN + it.col.get() * CELL_W,
-            MARGIN + it.row.get() * CELL_H,
-        );
-        self.fixed.move_(&it.widget, x as f64, y as f64);
+        let [x, y] = spot(it);
+        self.fixed.move_(&it.widget, x.into(), y.into());
     }
 
     fn save_positions(&self) {
@@ -622,12 +628,43 @@ impl DesktopIcons {
             let fixed = matches!(it.icon.target, IconTarget::Home | IconTarget::Trash);
             (!fixed, it.icon.label.to_lowercase())
         });
+        let mut ways = Vec::new();
         for (i, it) in items.iter().enumerate() {
+            let from = spot(it);
             it.col.set(i as i32 / rows);
             it.row.set(i as i32 % rows);
-            self.place(it);
+            let mut at = Motion::new(from).with(Spring::new(0.38, 0.72)).eps(0.1);
+            if from == spot(it) {
+                // There already. A small hop shows that it was looked at.
+                (at.v, at.moving) = ([0.0, -170.0], true);
+            }
+            at.go(spot(it));
+            ways.push((it.clone(), at));
         }
         self.save_positions();
+        if crate::menu::still() {
+            items.iter().for_each(|it| self.place(it));
+            return;
+        }
+        let (fixed, last) = (self.fixed.clone(), Cell::new(Some(0)));
+        let ways = RefCell::new(ways);
+        self.fixed.add_tick_callback(move |_, clock| {
+            let dt = crate::glow::step(&last, clock.frame_time());
+            let mut moving = false;
+            for (it, at) in ways.borrow_mut().iter_mut() {
+                // Dragged elsewhere or gone in the meantime.
+                if at.to != spot(it) || it.widget.parent().is_none() {
+                    continue;
+                }
+                moving |= at.tick(dt);
+                fixed.move_(&it.widget, at.x[0].into(), at.x[1].into());
+            }
+            if moving {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            }
+        });
     }
 
     fn open(&self, it: &Item) {

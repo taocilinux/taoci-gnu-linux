@@ -22,6 +22,7 @@ use glaze_common::config::{
 use glaze_common::model::{AppEntry, WindowInfo};
 use glaze_common::theme::ThemeTokens;
 use glaze_design::motion::MotionSettings;
+use glaze_motion::bar::{Change, Side};
 use glaze_service::registry::AppRegistry;
 use glaze_shell_core::bar::{self, BarMetrics, ClickAction, TaskButton};
 use glaze_shell_core::clock::{format_date, format_time, ClockParts, Weekday};
@@ -284,6 +285,19 @@ pub fn build(
                 if bar && pcfg.show_search && !vertical {
                     let sb = bar_icon_button(ctx, "search", Glyph::Search, "Search apps");
                     sb.connect_clicked(move |_| open_search());
+                    // Start and search share a menu, so neither button is
+                    // an outside click for it.
+                    let search = sb.downgrade();
+                    b.connect_css_classes_notify(move |b| {
+                        let Some(search) = search.upgrade() else {
+                            return;
+                        };
+                        if b.has_css_class("glaze-open") {
+                            search.add_css_class("glaze-opener");
+                        } else {
+                            search.remove_css_class("glaze-opener");
+                        }
+                    });
                     row.append(&sb);
                 }
                 if bar && pcfg.show_task_view && !vertical {
@@ -684,14 +698,18 @@ pub fn launch(app: &AppEntry) {
 // Running-window strip
 // ---------------------------------------------------------------------------
 
-struct Slot {
-    button: gtk4::Button,
+pub struct Slot {
+    /// Icon, label and count.
+    pub content: gtk4::Box,
+    /// On its way in or out.
+    pub trip: RefCell<Option<Rc<crate::icon_morph::Trip>>>,
+    pub button: gtk4::Button,
     label: gtk4::Label,
     pill: gtk4::Label,
     underline: gtk4::Box,
     model: RefCell<TaskButton>,
-    x: Cell<f64>,
-    w: Cell<f64>,
+    pub x: Cell<f64>,
+    pub w: Cell<f64>,
     /// Current running/active bar width (animated).
     ul_w: Cell<f64>,
     removing: Cell<bool>,
@@ -709,10 +727,12 @@ struct TaskStrip {
     card: gtk4::Popover,
     card_for: Rc<RefCell<Option<String>>>,
     card_timer: Rc<RefCell<Option<glib::SourceId>>>,
+    /// The first icons are there from the start.
+    filled: Rc<Cell<bool>>,
+    /// Kept while the places of the live windows are being watched.
+    watch: Rc<RefCell<Option<Rc<()>>>>,
     menu: gtk4::Popover,
     menu_open: Rc<Cell<bool>>,
-    /// The card was opened by a click (chooser), not by hovering.
-    card_pinned: Rc<Cell<bool>>,
     ctx: Ctx,
     pcfg: Rc<PanelConfig>,
     vertical: bool,
@@ -780,9 +800,10 @@ impl TaskStrip {
             card,
             card_for: Rc::new(RefCell::new(None)),
             card_timer: Rc::new(RefCell::new(None)),
+            filled: Rc::new(Cell::new(false)),
+            watch: Rc::new(RefCell::new(None)),
             menu,
             menu_open: Rc::new(Cell::new(false)),
-            card_pinned: Rc::new(Cell::new(false)),
             ctx: ctx.clone(),
             pcfg: Rc::new(pcfg.clone()),
             vertical,
@@ -914,13 +935,39 @@ impl TaskStrip {
         let new_keys: Vec<String> = buttons.iter().map(|b| b.key.clone()).collect();
         let old_keys: Vec<String> = self.order.borrow().clone();
 
-        // Removed buttons: shrink + fade, then destroy.
+        let number = |k: &String| old_keys.iter().chain(&new_keys).position(|o| o == k);
+        let numbers = |keys: &[String]| keys.iter().filter_map(number).collect::<Vec<_>>();
+        let changes = glaze_motion::bar::changes(&numbers(&old_keys), &numbers(&new_keys));
+
+        // Removed buttons go into their neighbour, or shrink and fade.
         for key in old_keys.iter().filter(|k| !new_keys.contains(k)) {
             let Some(slot) = self.slots.borrow().get(key).cloned() else {
                 continue;
             };
             if slot.removing.replace(true) {
                 continue;
+            }
+            if self.turns(&slot) {
+                let into = changes.iter().find_map(|c| match c {
+                    Change::Gone { app, at, into } if old_keys[*app] == *key => match into {
+                        Some(Side::Left) => old_keys.get(at.checked_sub(1)?),
+                        Some(Side::Right(app)) => old_keys.get(*app),
+                        None => None,
+                    },
+                    _ => None,
+                });
+                let into = into
+                    .and_then(|k| self.slots.borrow().get(k).cloned())
+                    .filter(|s| self.turns(s));
+                let (s, k, gone) = (self.clone(), key.clone(), slot.clone());
+                let done = move || {
+                    if gone.removing.get() {
+                        s.drop_slot(&k, &gone);
+                    }
+                };
+                if crate::icon_morph::start(&slot, into, true, &self.fixed, done) {
+                    continue;
+                }
             }
             let s = self.clone();
             let k = key.clone();
@@ -938,9 +985,7 @@ impl TaskStrip {
                 },
                 Some(Box::new(move || {
                     if gone.removing.get() {
-                        s.fixed.remove(&gone.button);
-                        s.slots.borrow_mut().remove(&k);
-                        s.order.borrow_mut().retain(|o| o != &k);
+                        s.drop_slot(&k, &gone);
                     }
                 })),
             );
@@ -960,6 +1005,7 @@ impl TaskStrip {
             let slot = match existing {
                 Some(slot) => {
                     if slot.removing.replace(false) {
+                        crate::icon_morph::stop(&slot, &self.fixed);
                         let f = slot.clone();
                         self.anim.animate(
                             &format!("{key}/o"),
@@ -981,6 +1027,40 @@ impl TaskStrip {
                     self.fixed.put(&slot.button, 0.0, 0.0);
                     self.place(&slot);
                     self.slots.borrow_mut().insert(key.clone(), slot.clone());
+                    if self.filled.get() && self.turns(&slot) {
+                        // It comes out of the one to its left, once GTK has
+                        // given it a place to be drawn at.
+                        slot.x.set(*x as f64);
+                        slot.w.set(*w as f64);
+                        self.place(&slot);
+                        let left = positions.iter().rposition(|p| p.1 < *x);
+                        let left = left
+                            .and_then(|i| self.slots.borrow().get(&positions[i].0).cloned())
+                            .filter(|s| self.turns(s) && s.trip.borrow().is_none());
+                        let (s, own) = (self.clone(), slot.clone());
+                        // GTK has a picture of it only after it was drawn, so
+                        // it is there for a frame, too faint to see.
+                        slot.button.set_opacity(0.004);
+                        let tries = Cell::new(0);
+                        self.fixed.add_tick_callback(move |_, _| {
+                            if own.removing.get() {
+                                return glib::ControlFlow::Break;
+                            }
+                            tries.set(tries.get() + 1);
+                            let left = left.clone();
+                            if tries.get() > 1
+                                && crate::icon_morph::start(&own, left, false, &s.fixed, || {})
+                            {
+                                return glib::ControlFlow::Break;
+                            }
+                            if tries.get() < 10 {
+                                return glib::ControlFlow::Continue;
+                            }
+                            own.button.set_opacity(1.0);
+                            glib::ControlFlow::Break
+                        });
+                        continue;
+                    }
                     let f = slot.clone();
                     self.anim.animate(
                         &format!("{key}/o"),
@@ -1018,6 +1098,7 @@ impl TaskStrip {
                 None,
             );
         }
+        self.filled.set(true);
         let mut order = new_keys;
         for k in old_keys {
             if !order.contains(&k) && self.slots.borrow().contains_key(&k) {
@@ -1043,6 +1124,17 @@ impl TaskStrip {
                 _ => {}
             }
         }
+    }
+
+    /// Whether its icon alone can turn into another one.
+    fn turns(&self, slot: &Slot) -> bool {
+        !self.vertical && !self.ctx.motion.instant() && !slot.label.get_visible()
+    }
+
+    fn drop_slot(&self, key: &str, slot: &Rc<Slot>) {
+        self.fixed.remove(&slot.button);
+        self.slots.borrow_mut().remove(key);
+        self.order.borrow_mut().retain(|o| o != key);
     }
 
     fn place(&self, slot: &Slot) {
@@ -1096,6 +1188,8 @@ impl TaskStrip {
         button.set_child(Some(&overlay));
 
         let slot = Rc::new(Slot {
+            content: content.clone(),
+            trip: RefCell::new(None),
             button: button.clone(),
             label,
             pill,
@@ -1117,12 +1211,6 @@ impl TaskStrip {
                     return;
                 };
                 let model = slot.model.borrow().clone();
-                if model.is_group() {
-                    // Windows 2000/XP grouping: a group button opens its
-                    // window chooser; pick one there.
-                    s.toggle_chooser(&slot);
-                    return;
-                }
                 s.hide_card_now();
                 s.primary_click(&model);
             });
@@ -1207,7 +1295,8 @@ impl TaskStrip {
         };
         slot.button
             .update_property(&[gtk4::accessible::Property::Label(&tip)]);
-        if !b.show_label {
+        // The card with the live windows has their titles.
+        if !b.show_label && (b.windows.is_empty() || !self.live()) {
             slot.button.set_tooltip_text(Some(&tip));
         } else {
             slot.button.set_tooltip_text(None);
@@ -1265,11 +1354,8 @@ impl TaskStrip {
                 Ok(())
             }
             ClickAction::Focus(id) => backend.activate_window(id),
-            ClickAction::Minimize(ids) => ids.iter().try_for_each(|id| backend.minimize_window(id)),
-            ClickAction::Restore(ids) => ids
-                .iter()
-                .rev()
-                .try_for_each(|id| backend.restore_window(id)),
+            ClickAction::Minimize(id) => backend.minimize_window(id),
+            ClickAction::Restore(id) => backend.restore_window(id),
         };
         match result {
             Ok(()) => eprintln!("[glaze-shell] task {}: {:?}", b.key, action),
@@ -1482,38 +1568,6 @@ impl TaskStrip {
         pop.set_pointing_to(Some(&self.slot_rect(slot)));
     }
 
-    /// Open (or close) the group's window chooser right away.
-    fn toggle_chooser(&self, slot: &Rc<Slot>) {
-        self.cancel_card_timer();
-        let b = slot.model.borrow().clone();
-        let open_for = self.card_for.borrow().clone();
-        let same = self.card.is_visible() && open_for.as_deref() == Some(b.key.as_str());
-        if same && self.card_pinned.get() {
-            self.hide_card_now();
-            return;
-        }
-        self.card_pinned.set(true);
-        eprintln!(
-            "[glaze-shell] window chooser: {} ({} windows)",
-            b.key,
-            b.count()
-        );
-        if same {
-            return;
-        }
-        self.fill_card(&b);
-        *self.card_for.borrow_mut() = Some(b.key.clone());
-        self.point_at(&self.card, slot);
-        // Pop up after the click has fully finished (a popup mapped while
-        // the button still holds the implicit pointer grab was dropped).
-        let s = self.clone();
-        glib::timeout_add_local_once(Duration::from_millis(30), move || {
-            if !s.card.is_visible() {
-                animate_popup(&s.card, &s.ctx);
-            }
-        });
-    }
-
     fn cancel_card_timer(&self) {
         if let Some(id) = self.card_timer.borrow_mut().take() {
             id.remove();
@@ -1522,9 +1576,10 @@ impl TaskStrip {
 
     fn schedule_card(&self, slot: &Rc<Slot>) {
         self.cancel_card_timer();
-        // The window list only helps for several windows; one window or a
-        // launcher just shows its tooltip.
-        if self.menu_open.get() || slot.model.borrow().count() < 2 {
+        // A list of titles only helps for several windows. Live pictures are
+        // worth it for one.
+        let least = if self.live() { 1 } else { 2 };
+        if self.menu_open.get() || slot.model.borrow().count() < least {
             return;
         }
         let delay = if self.card.is_visible() { 80 } else { 450 };
@@ -1536,7 +1591,6 @@ impl TaskStrip {
                 return;
             }
             let b = slot.model.borrow().clone();
-            s.card_pinned.set(false);
             s.fill_card(&b);
             *s.card_for.borrow_mut() = Some(b.key.clone());
             s.point_at(&s.card, &slot);
@@ -1562,13 +1616,139 @@ impl TaskStrip {
         if self.card.is_visible() {
             self.card.popdown();
         }
+        self.watch.replace(None);
         self.card_for.borrow_mut().take();
     }
 
-    /// Hover card: app name, window count and one paper row per window
-    /// (title, minimised state, close). Titles only: live thumbnails need
-    /// screencopy and are not faked.
+    /// Whether the compositor can draw live windows into the hover card.
+    fn live(&self) -> bool {
+        crate::backend::in_glaze_session() && self.ctx.backend.is_some()
+    }
+
+    /// The windows as they are now, side by side, each with its title and a
+    /// close button. The compositor draws the pictures.
+    fn fill_live(&self, b: &TaskButton) {
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let mut views = Vec::new();
+        for w in &b.windows {
+            let tile = gtk4::Overlay::new();
+            let open = gtk4::Button::new();
+            open.add_css_class("glaze-live-tile");
+            if w.focused {
+                open.add_css_class("glaze-active");
+            }
+            let body = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+            let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 7);
+            let app = bar::find_app(&b.app_id, self.ctx.registry.apps()).cloned();
+            head.append(&app_icon_sized(&self.ctx, &b.app_id, app.as_ref(), 16));
+            let title = gtk4::Label::new(Some(&w.title));
+            title.set_xalign(0.0);
+            title.set_hexpand(true);
+            title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            title.set_max_width_chars(1);
+            // Room for the close button, which lies over this one.
+            title.set_margin_end(26);
+            head.append(&title);
+            let view = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+            view.set_size_request(LIVE.0, LIVE.1);
+            body.append(&head);
+            body.append(&view);
+            open.set_child(Some(&body));
+            {
+                let (s, id, minimized) = (self.clone(), w.id.clone(), w.minimized);
+                open.connect_clicked(move |_| {
+                    s.hide_card_now();
+                    if let Some(be) = &s.ctx.backend {
+                        let r = if minimized {
+                            be.restore_window(&id)
+                        } else {
+                            be.activate_window(&id)
+                        };
+                        if let Err(e) = r {
+                            eprintln!("[glaze-shell] hover card {id}: {e}");
+                        }
+                    }
+                    (s.ctx.refresh)();
+                });
+            }
+            let close = gtk4::Button::new();
+            close.add_css_class("glaze-live-close");
+            close.set_halign(gtk4::Align::End);
+            close.set_valign(gtk4::Align::Start);
+            close.update_property(&[gtk4::accessible::Property::Label("Close window")]);
+            close.set_child(Some(&icons::icon(
+                "window-close",
+                Glyph::Close,
+                14,
+                self.ctx.ink(),
+                self.ctx.stroke(),
+            )));
+            {
+                let (s, id) = (self.clone(), w.id.clone());
+                close.connect_clicked(move |_| {
+                    if let Some(be) = &s.ctx.backend {
+                        if let Err(e) = be.close_window(&id) {
+                            eprintln!("[glaze-shell] close {id}: {e}");
+                        }
+                    }
+                    (s.ctx.refresh)();
+                });
+            }
+            tile.set_child(Some(&open));
+            tile.add_overlay(&close);
+            row.append(&tile);
+            views.push((w.id.clone(), view));
+        }
+        self.card.set_child(Some(&row));
+        self.watch_views(views);
+    }
+
+    /// Tell the compositor where the pictures go, whenever that changes.
+    fn watch_views(&self, views: Vec<(String, gtk4::Box)>) {
+        let Some(be) = self.ctx.backend.clone() else {
+            return;
+        };
+        let mine = Rc::new(());
+        self.watch.replace(Some(mine.clone()));
+        let mine = Rc::downgrade(&mine);
+        let last = RefCell::new(None);
+        self.card.add_tick_callback(move |card, _| {
+            if mine.upgrade().is_none() {
+                return glib::ControlFlow::Break;
+            }
+            let (Some(surface), (dx, dy)) = (card.surface(), card.surface_transform()) else {
+                return glib::ControlFlow::Continue;
+            };
+            let rects: Vec<_> = views
+                .iter()
+                .filter_map(|(id, view)| {
+                    let b = view.compute_bounds(card)?;
+                    let at = |v: f32, by: f64| (f64::from(v) + by).round() as i32;
+                    let (w, h) = (b.width().round() as i32, b.height().round() as i32);
+                    Some((id.clone(), at(b.x(), dx), at(b.y(), dy), w, h))
+                })
+                .collect();
+            let now = ((surface.width(), surface.height()), rects);
+            if last.borrow().as_ref() != Some(&now) {
+                if let Err(e) = be.set_previews(now.0, &now.1) {
+                    eprintln!("[glaze-shell] live windows: {e}");
+                    return glib::ControlFlow::Break;
+                }
+                last.replace(Some(now));
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Hover card: live windows, or one row per window with its title and
+    /// state where the compositor has no pictures for us.
     fn fill_card(&self, b: &TaskButton) {
+        // More than this many don't fit beside each other.
+        if self.live() && b.count() <= 5 {
+            self.fill_live(b);
+            return;
+        }
+        self.watch.replace(None);
         let root = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
         let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         let name = gtk4::Label::new(Some(&bar::app_name(&b.app_id, self.ctx.registry.apps())));
@@ -1747,6 +1927,9 @@ impl TaskStrip {
 // ---------------------------------------------------------------------------
 // Popover helpers
 // ---------------------------------------------------------------------------
+
+/// Size of a live window in the hover card.
+const LIVE: (i32, i32) = (208, 130);
 
 pub fn popover_position(position: PanelPosition) -> gtk4::PositionType {
     match position {
@@ -2138,8 +2321,13 @@ fn attach_tray_popup(
     let motion = ctx.motion;
     let log = ctx.cfg.motion.log_frame_times;
     let duration = f64::from(ctx.tokens.metrics.motion_menu_ms);
+    let backend = ctx.backend.clone();
     pop.connect_map(move |pop| {
         if crate::backend::in_glaze_session() {
+            // Up from behind the taskbar.
+            if let Some(be) = &backend {
+                be.popup_style("slide");
+            }
             return;
         }
         let Some(host) = host.upgrade() else { return };

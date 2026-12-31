@@ -347,38 +347,23 @@ pub enum ClickAction {
     /// A pinned launcher with no window: start the app.
     Launch(String),
     Focus(String),
-    Restore(Vec<String>),
-    Minimize(Vec<String>),
+    Restore(String),
+    Minimize(String),
 }
 
-/// Click rules: click focuses; click on the active button minimises (all its
-/// visible windows); click on a fully minimised button restores it (all its
-/// windows, the first one focused last so it ends on top).
+/// Click rules, the same as Glaze Core: the last of the button's windows that
+/// is minimised comes back, or else the focused one goes, or else the last one
+/// comes to the front. The hover card and the right-click menu list them all.
 pub fn click_action(b: &TaskButton) -> ClickAction {
-    if b.windows.is_empty() {
-        return ClickAction::Launch(b.app_id.clone());
-    }
-    if b.minimized {
-        return ClickAction::Restore(b.windows.iter().map(|w| w.id.clone()).collect());
-    }
-    if b.active {
-        return ClickAction::Minimize(
-            b.windows
-                .iter()
-                .filter(|w| !w.minimized)
-                .map(|w| w.id.clone())
-                .collect(),
-        );
-    }
-    let target = b
-        .windows
-        .iter()
-        .find(|w| !w.minimized)
-        .unwrap_or(&b.windows[0]);
-    if target.minimized {
-        ClickAction::Restore(vec![target.id.clone()])
+    let last = |f: fn(&TaskWindow) -> bool| b.windows.iter().rev().find(|w| f(w));
+    if let Some(w) = last(|w| w.minimized) {
+        ClickAction::Restore(w.id.clone())
+    } else if let Some(w) = last(|w| w.focused) {
+        ClickAction::Minimize(w.id.clone())
+    } else if let Some(w) = b.windows.last() {
+        ClickAction::Focus(w.id.clone())
     } else {
-        ClickAction::Focus(target.id.clone())
+        ClickAction::Launch(b.app_id.clone())
     }
 }
 
@@ -640,17 +625,38 @@ mod tests {
     #[test]
     fn click_focuses_minimises_and_restores() {
         let b = task_buttons(&sample(), &[], GroupingMode::Always, LabelMode::Full, &M, 0);
-        assert_eq!(click_action(&b[0]), ClickAction::Minimize(vec!["1".into()]));
-        assert_eq!(click_action(&b[1]), ClickAction::Focus("2".into()));
-        assert_eq!(click_action(&b[2]), ClickAction::Restore(vec!["4".into()]));
-        // Active group minimises all its visible windows.
-        let mut ws = sample();
-        ws[2].focused = true;
-        ws[0].focused = false;
-        let b = task_buttons(&ws, &[], GroupingMode::Always, LabelMode::Full, &M, 0);
+        assert_eq!(click_action(&b[0]), ClickAction::Minimize("1".into()));
+        assert_eq!(click_action(&b[1]), ClickAction::Focus("3".into()));
+        assert_eq!(click_action(&b[2]), ClickAction::Restore("4".into()));
+    }
+
+    #[test]
+    fn clicking_a_group_brings_back_its_minimised_window() {
+        let click = |ws: &[(&str, bool, bool)]| {
+            let ws: Vec<_> = ws
+                .iter()
+                .map(|(id, focused, min)| win(id, "foot", id, *focused, *min))
+                .collect();
+            let b = task_buttons(&ws, &[], GroupingMode::Always, LabelMode::Full, &M, 0);
+            click_action(&b[0])
+        };
+        let (front, down, back) = ((true, false), (false, true), (false, false));
+        let w = |id, (focused, min)| (id, focused, min);
         assert_eq!(
-            click_action(&b[1]),
-            ClickAction::Minimize(vec!["2".into(), "3".into()])
+            click(&[w("1", front), w("2", down)]),
+            ClickAction::Restore("2".into())
+        );
+        assert_eq!(
+            click(&[w("1", down), w("2", down)]),
+            ClickAction::Restore("2".into())
+        );
+        assert_eq!(
+            click(&[w("1", front), w("2", back)]),
+            ClickAction::Minimize("1".into())
+        );
+        assert_eq!(
+            click(&[w("1", back), w("2", back)]),
+            ClickAction::Focus("2".into())
         );
     }
 

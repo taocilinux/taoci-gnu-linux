@@ -1330,6 +1330,7 @@ impl Glaze {
             hovered: self.hover.filter(|(w, _)| *w == c.frame).map(|(_, b)| b),
             pressed: self.press.filter(|(w, _)| *w == c.frame).map(|(_, b)| b),
             maximized: m.maximized,
+            scale: 1,
         };
         if c.painted.as_ref() == Some(&state) {
             return;

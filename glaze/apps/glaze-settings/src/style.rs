@@ -13,7 +13,8 @@
 //! release. Whatever is picked (sidebar row, menu item, search result) is a
 //! solid accent fill, which turns grey while the window is inactive.
 
-use glaze_design::{ColorScheme, CssOptions, ThemeKind, ThemeTokens};
+use crate::ui::popup;
+use glaze_design::{CssOptions, ThemeKind, ThemeTokens};
 
 /// Inputs that change the CSS besides the tokens.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +53,7 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
         duration_scale: s.duration_scale,
         reduced_effects: s.reduced_effects,
         texture_url: None,
+        glass: None,
     });
     let m = &t.metrics;
     let ty = &t.typography;
@@ -74,6 +76,8 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
     let fs = m.font_size_pt + 0.75;
     let small = (m.font_size_pt - 0.5).max(7.0);
     let ui = t.ui_font_stack();
+    let (row, button_pad) = (popup::ROW, popup::BUTTON_PAD);
+    let (pad, row_pad) = (popup::PAD, popup::ROW_PAD);
     let display = t.display_font_stack();
     let effects = !s.reduced_effects;
     let shadow = if effects && !t.shadows.popover.is_none() {
@@ -107,12 +111,6 @@ pub fn css(t: &ThemeTokens, s: &StyleInputs) -> String {
         "inset 0 1px 0 0 alpha(@glaze_ink, 0.10)".to_string()
     };
 
-    // The picked segment has to lift off its track in both schemes.
-    let pill = if t.scheme == ColorScheme::Dark {
-        "mix(@glaze_surface_raised, @glaze_ink, 0.24)"
-    } else {
-        "@glaze_surface_raised"
-    };
     // One pressed tone for every neutral control: darker paper in light,
     // lighter in dark.
     let pressed = "mix(@glaze_surface, @glaze_ink, 0.16)";
@@ -205,7 +203,7 @@ list.fs-nav > row:selected .fs-nav-count {{ background-color: alpha(@glaze_accen
   border: {sw} solid @glaze_border;
   border-radius: {cr}px;
 }}
-.fs-card-head {{ padding: 9px 16px 5px; }}
+.fs-card-head {{ padding: 15px 16px 6px; }}
 .fs-card-title {{ font-family: {ui}; font-weight: 600; font-size: {fs:.2}pt; }}
 .fs-card-note {{ color: @glaze_text_secondary; font-size: {small:.2}pt; }}
 .fs-advanced > box > title {{ padding: 6px 4px; color: @glaze_text_secondary; font-family: {ui}; font-weight: 400; font-size: {fs:.2}pt; }}
@@ -248,10 +246,13 @@ list.fs-plain > row:hover {{ background: none; }}
 list.fs-plain > row.fs-drop-target {{ box-shadow: inset 0 2px 0 0 @glaze_accent; }}
 list.fs-plain > row.fs-hidden-item label.fs-row-title {{ color: @glaze_text_secondary; }}
 
+/* What was saved, beside the undo button */
+.fs-saved {{ color: @glaze_text_secondary; font-size: {small:.2}pt; margin-right: 4px; }}
+
 /* Toast */
 .fs-toast {{
   background-color: @glaze_surface_raised; border: {sw} solid @glaze_border; border-radius: {cr}px;
-  box-shadow: {shadow}; padding: 6px 6px 6px 14px; margin: 0 0 18px 0;
+  box-shadow: {shadow}; padding: 9px 14px; margin: 0 0 18px 0;
 }}
 .fs-toast.fs-toast-error {{ border-color: @glaze_danger; }}
 
@@ -304,15 +305,13 @@ window.fs-dialog button.fs-danger.fs-primary label {{ color: @glaze_canvas; }}
   background-color: alpha(@glaze_ink, 0.08); border: none; border-radius: {r}px; padding: 2px;
   box-shadow: {track};
 }}
-.fs-page .fs-segmented > button {{
+.fs-page .fs-segmented > box > button {{
   min-height: {seg}px; padding: 0 12px; border: {sw} solid transparent; background-color: transparent;
   box-shadow: none; border-radius: {rs}px; color: @glaze_text_primary;
 }}
-.fs-page .fs-segmented > button:active {{ background-color: alpha(@glaze_ink, 0.10); }}
-.fs-page .fs-segmented > button:checked {{
-  background-color: {pill}; border-color: @glaze_border; box-shadow: {raised};
-  transition: background-color {micro}ms {ease}, border-color {micro}ms {ease};
-}}
+.fs-page .fs-segmented > box > button:active {{ background-color: alpha(@glaze_ink, 0.10); }}
+.fs-page .fs-segmented > box > button:checked {{ background: none; border-color: transparent; box-shadow: none; }}
+.glaze-knob:disabled, .fs-segmented:disabled {{ opacity: 0.45; }}
 
 /* Switch: the knob slides, a press dims the track. */
 switch {{
@@ -344,7 +343,7 @@ scale > trough > slider:active, scale.dragging > trough > slider {{ background-c
 scale > marks.bottom label {{ color: @glaze_text_secondary; font-size: {tiny:.2}pt; }}
 scale > marks indicator {{ background-color: @glaze_border; min-height: 4px; min-width: 1px; }}
 
-/* Entries, spins, dropdowns */
+/* Entries, spins */
 entry, spinbutton {{
   min-height: {h}px; border-radius: {r}px; background-color: @glaze_surface; color: @glaze_text_primary;
   border: {sw} solid @glaze_border; box-shadow: {sunken}; background-image: none; padding: 0 8px;
@@ -360,14 +359,8 @@ spinbutton > text {{ padding: 0 6px; min-width: 40px; }}
   background-color: transparent; min-width: 24px; padding: 0; color: @glaze_ink;
 }}
 .fs-page spinbutton > button:active {{ background-color: alpha(@glaze_ink, 0.18); }}
-dropdown > button {{ min-width: 160px; }}
-.fs-page dropdown.fs-keyboard-layout > button:not(:disabled):not(:focus-visible),
 entry.fs-keyboard-test:not(:focus-within) {{ border-color: @glaze_text_secondary; }}
-dropdown.fs-keyboard-layout popover label, dropdown.fs-keyboard-layout popover entry {{
-  font-family: {ui}; font-size: {fs:.2}pt;
-}}
-dropdown > button > box > stack > row.activatable {{ background: none; }}
-popover.menu > contents, dropdown popover > contents, popover.background > contents {{
+popover.menu > contents, popover.background > contents {{
   background-color: @glaze_surface_raised; border: {sw} solid @glaze_border; border-radius: {cr}px;
   box-shadow: {shadow}; padding: 4px; color: @glaze_text_primary;
 }}
@@ -379,6 +372,20 @@ popover listview > row, popover list > row {{ border-radius: {rs}px; padding: 4p
 popover listview > row:hover, popover list > row:hover {{ background: none; }}
 popover listview > row:selected, popover list > row:selected {{ background: @glaze_accent; color: @glaze_accent_text; }}
 popover listview > row:selected label, popover list > row:selected label {{ color: @glaze_accent_text; }}
+/* A choice: plain until the pointer is on it. Sizes are in `ui/popup.rs`. */
+.fs-page button.fs-popup {{
+  min-height: {row}px; padding: 0 4px 0 {button_pad}px; border-radius: 7px;
+  background: none; border: none; box-shadow: none;
+}}
+.fs-page button.fs-popup:hover {{ background-color: alpha(@glaze_ink, 0.09); }}
+.fs-page button.fs-popup.fs-open, .fs-page button.fs-popup:active {{ background-color: alpha(@glaze_ink, 0.16); }}
+.fs-popup-arrows {{ min-width: 20px; min-height: 20px; border-radius: 6px; background-color: alpha(@glaze_ink, 0.15); }}
+.fs-popup-arrows image {{ margin: -1px 0; }}
+popover.fs-menu > contents {{ padding: {pad}px; border: 1px solid @glaze_border; border-radius: 10px; }}
+popover.fs-menu label {{ font-family: {ui}; font-size: {fs:.2}pt; }}
+popover.fs-menu listview > row {{ min-height: {row}px; padding: 0 14px 0 {row_pad}px; border-radius: 6px; }}
+popover.fs-menu listview > row image {{ margin: 0; }}
+popover.fs-menu listview > row:selected image {{ color: @glaze_accent_text; }}
 checkbutton {{ padding: 2px; }}
 checkbutton > check {{
   min-width: 15px; min-height: 15px; border-radius: {rs}px; border: {swc} solid @glaze_ink;
@@ -463,14 +470,18 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
 .fs-window .fs-search {{ margin: 10px 12px; border: none; background: alpha(@glaze_ink,0.06); border-radius: 7px; min-height: 34px; }}
 .fs-window list.fs-nav > row:not(.fs-nav-heading) {{ margin: 0 12px; border-radius: 6px; min-height: 33px; }}
 .fs-window .fs-page {{ margin: 15px 28px 24px; }}
+.fs-window .fs-page.fs-stage {{ margin: 0; }}
+.fs-window .fs-sheet {{ background: mix(@glaze_canvas,@glaze_ink,0.055); border-radius: 18px; box-shadow: 0 0 0 1px alpha(@glaze_ink,0.14); }}
+.fs-window .fs-sheet .fs-card {{ background: none; border: none; }}
+.fs-window .fs-sheet .fs-sheet-close {{ min-width: 26px; min-height: 26px; padding: 0; border: none; border-radius: 13px; box-shadow: none; background: alpha(@glaze_ink,0.12); }}
+.fs-window .fs-page .fs-stage-tool {{ border: none; border-radius: 17px; min-height: 34px; padding: 0 18px; box-shadow: none; color: white; background: alpha(white,0.2); }}
+.fs-window .fs-page .fs-stage-tool:hover {{ background: alpha(white,0.28); }}
 .fs-window .fs-page-title {{ font-family: {ui}; font-size: {title:.2}pt; font-weight: 600; margin-bottom: 6px; }}
 .fs-window .fs-card {{ background: mix(@glaze_canvas,@glaze_ink,0.055); border: none; border-radius: {card_radius}px; }}
 .fs-window .fs-section {{ margin: 10px 2px 0; font-weight: 600; font-size: {fs:.2}pt; }}
 .fs-window .fs-sep {{ background: alpha(@glaze_ink,0.12); min-height: 1px; }}
 .fs-window .fs-row {{ min-height: 35px; }}
 .fs-window .fs-advanced > box > title {{ font-family: {ui}; font-size: {fs:.2}pt; }}
-.fs-window .fs-page dropdown > button {{ border-color: transparent; background: alpha(@glaze_ink,0.085); box-shadow: none; }}
-.fs-window .fs-page dropdown > button:active, .fs-window .fs-page dropdown > button:checked {{ background: alpha(@glaze_ink,0.18); }}
 .fs-window .fs-page switch {{ min-width: 34px; min-height: 18px; border: none; box-shadow:none; background: alpha(@glaze_ink,0.23); }}
 .fs-window .fs-page switch:checked {{ background: @glaze_accent; }}
 .fs-window .fs-page switch:active {{ background: alpha(@glaze_ink,0.32); }}
@@ -491,8 +502,6 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
             r#"
 .fs-window .fs-card { background: @glaze_surface; border: 1px solid @glaze_border; }
 .fs-window .fs-search { background: @glaze_surface_sunken; border: 1px solid @glaze_control_border; }
-.fs-window .fs-page dropdown > button { background: @glaze_surface; border-color: @glaze_control_border; }
-.fs-window .fs-page dropdown > button:active, .fs-window .fs-page dropdown > button:checked { background: mix(@glaze_surface, @glaze_ink, 0.16); }
 "#,
         );
     }
@@ -502,6 +511,7 @@ text:focus:focus-visible, entry *:focus:focus-visible, spinbutton *:focus:focus-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glaze_design::ColorScheme;
 
     fn inputs() -> StyleInputs {
         StyleInputs {

@@ -1,0 +1,13 @@
+[package]
+name = "glaze-motion"
+description = "How everything in Glaze moves: springs, shapes and shaders, shared by the compositor and the preview."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+# Links sysanim, which is GPL. See LICENSE and ../../vendor/sysanim/LICENSE.
+license = "GPL-3.0-or-later"
+
+[dependencies]
+glaze-design = { workspace = true }
+sysanim = { path = "../../vendor/sysanim" }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }

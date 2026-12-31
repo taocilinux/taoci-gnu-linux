@@ -7,7 +7,7 @@
 //! tinted-accent highlight for hover and keyboard selection (no focus-ring
 //! boxes), dimmed disabled rows. Submenus cascade on hover (short delay) as
 //! extra columns inside the same popover surface (nested Wayland popups
-//! close their parents). Keyboard: Up/Down, Right/Enter open a submenu,
+//! close their parents), on the side with room. Keyboard: Up/Down, Right/Enter open a submenu,
 //! Left/Esc close one level, Enter activates, typing jumps to the next row
 //! starting with the typed letters. Open is a short fade + slide driven by
 //! the frame clock; reduced motion makes it instant.
@@ -20,8 +20,10 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 
 use crate::anim::Animator;
+use crate::glow::Glow;
 use crate::icons;
 use crate::panel_ui::Ctx;
+use crate::unfold::Unfold;
 
 /// One menu entry.
 #[derive(Clone)]
@@ -109,7 +111,8 @@ enum Kind {
 }
 
 struct Col {
-    card: gtk4::Box,
+    card: gtk4::Widget,
+    glow: Glow,
     /// (row, lowercase label for type-ahead, action, display label)
     rows: Vec<(gtk4::Button, String, Kind, String)>,
     sel: Cell<Option<usize>>,
@@ -126,10 +129,18 @@ struct Menu {
     /// (depth, row) whose submenu is open.
     open_sub: Cell<Option<(usize, usize)>>,
     up: bool,
-    /// Screen x of the menu's left edge and the screen width (both in the
-    /// parent surface's coordinates, which start at the screen's left for
-    /// the full-width taskbar and desktop); `None` when unknown.
-    room: Cell<Option<(f64, f64)>>,
+    /// Something was picked, and the menu is about to go.
+    chosen: Cell<bool>,
+    side: Cell<Side>,
+}
+
+/// Where submenus open.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Right,
+    Left,
+    /// No room on either side: in place of the menu.
+    Within,
 }
 
 thread_local! {
@@ -139,6 +150,11 @@ thread_local! {
 /// Remember the shell context for surfaces that have none (the desktop).
 pub fn set_context(ctx: &Ctx) {
     CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+}
+
+/// Nothing should move, says that context.
+pub fn still() -> bool {
+    CTX.with(|c| c.borrow().as_ref().is_some_and(|c| c.motion.instant()))
 }
 
 /// [`popup`] with the remembered shell context.
@@ -242,13 +258,37 @@ pub fn popup(
         }
     }
     let up = position == gtk4::PositionType::Top;
-    let outer = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+    let outer = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     outer.set_valign(if up {
         gtk4::Align::End
     } else {
         gtk4::Align::Start
     });
-    pop.set_child(Some(&outer));
+    // Has room for the submenus from the start, so that the popup never has to
+    // change its size or place while it is open.
+    let holder = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    outer.set_hexpand(true);
+    holder.append(&outer);
+    pop.set_child(Some(&holder));
+    let click = gtk4::GestureClick::new();
+    click.set_button(0);
+    let p = pop.downgrade();
+    click.connect_pressed(move |g, _, x, y| {
+        // The empty part is not the menu.
+        let mut at = g
+            .widget()
+            .and_then(|w| w.pick(x, y, gtk4::PickFlags::INSENSITIVE));
+        while let Some(w) = at {
+            if w.has_css_class("glaze-menu-card") {
+                return;
+            }
+            at = w.parent();
+        }
+        if let Some(p) = p.upgrade() {
+            p.popdown();
+        }
+    });
+    holder.add_controller(click);
     // Where the menu will sit on screen, to decide cascade vs drill-down.
     let screen_w = parent
         .as_ref()
@@ -277,7 +317,8 @@ pub fn popup(
         typed: RefCell::new((String::new(), Instant::now())),
         open_sub: Cell::new(None),
         up,
-        room: Cell::new(None),
+        chosen: Cell::new(false),
+        side: Cell::new(Side::Right),
     });
     m.push_col(&entries, None);
     // Sway does not move or grow a mapped popup when its size changes, so a
@@ -294,6 +335,11 @@ pub fn popup(
     }
     let (_, nat_w, _, _) = m.outer.measure(gtk4::Orientation::Horizontal, -1);
     let nat_w = nat_w as f64;
+    // And a little for its shadow, and for the spring.
+    let more = match m.widest_sub(&entries) {
+        0 => 0.0,
+        w => f64::from(w) + 10.0,
+    };
     let sw = screen_w.unwrap_or(f64::MAX);
     // Start-aligned popover: GTK then keeps the menu's left edge fixed when
     // a cascade column widens it (a centred popover jumped sideways). The
@@ -301,27 +347,27 @@ pub fn popup(
     // under a button otherwise, clamped on screen (Sway does not slide
     // popups that would overflow).
     pop.set_halign(gtk4::Align::Start);
-    let left = match anchor_x {
-        Some((x, w)) => {
-            let want = if w <= 1.0 {
-                x
-            } else {
-                x + w / 2.0 - nat_w / 2.0
-            };
-            let l = want.min(sw - nat_w - 4.0).max(4.0f64.min(x));
-            let off = (l - x).round() as i32;
-            if off != 0 {
-                pop.set_offset(off, 0);
-            }
-            Some(l)
+    if let Some((x, w)) = anchor_x {
+        let want = if w <= 1.0 {
+            x
+        } else {
+            x + w / 2.0 - nat_w / 2.0
+        };
+        let mut l = want.min(sw - nat_w - 4.0).max(4.0f64.min(x));
+        let side = side(l, nat_w, more, sw);
+        m.side.set(side);
+        if side == Side::Left {
+            m.outer.set_halign(gtk4::Align::End);
+            l -= more;
         }
-        None => None,
-    };
-    let room = match (left, screen_w) {
-        (Some(l), Some(sw)) => Some((l.max(0.0).min((sw - nat_w).max(0.0)), sw)),
-        _ => None,
-    };
-    m.room.set(room);
+        if side != Side::Within {
+            holder.set_size_request((nat_w + more) as i32, -1);
+        }
+        let off = (l - x).round() as i32;
+        if off != 0 {
+            pop.set_offset(off, 0);
+        }
+    }
     {
         let key = gtk4::EventControllerKey::new();
         key.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -367,6 +413,17 @@ pub fn popup(
     pop
 }
 
+/// The side with room for submenus `more` wide, for a menu at `left`.
+fn side(left: f64, width: f64, more: f64, screen: f64) -> Side {
+    if left + width + more <= screen {
+        Side::Right
+    } else if left >= more {
+        Side::Left
+    } else {
+        Side::Within
+    }
+}
+
 /// Estimated height of one menu row.
 fn row_h(e: &Entry) -> i32 {
     match e {
@@ -394,18 +451,49 @@ fn tallest_sub(entries: &[Entry]) -> i32 {
 }
 
 impl Menu {
+    /// Width of the widest chain of submenus under `entries`, with the gaps.
+    fn widest_sub(self: &Rc<Self>, entries: &[Entry]) -> i32 {
+        let mut widest = 0;
+        for e in entries {
+            if let Entry::Sub { items, .. } = e {
+                self.push_col(items, None);
+                let col = self.cols.borrow_mut().pop();
+                let Some(col) = col else { continue };
+                let (_, w, _, _) = col.card.measure(gtk4::Orientation::Horizontal, -1);
+                self.outer.remove(&col.card);
+                widest = widest.max(w + self.outer.spacing() + self.widest_sub(items));
+            }
+        }
+        widest
+    }
+
+    /// Submenus still on their way out must not push a new one aside.
+    fn drop_leaving(&self) {
+        let mut at = self.outer.first_child();
+        while let Some(w) = at {
+            at = w.next_sibling();
+            if w.downcast_ref::<Unfold>().is_some_and(Unfold::is_leaving) {
+                self.outer.remove(&w);
+            }
+        }
+    }
+
     fn push_col(self: &Rc<Self>, entries: &[Entry], align_to: Option<&gtk4::Widget>) {
         let depth = self.cols.borrow().len();
         let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         card.add_css_class("glaze-menu-card");
         card.add_css_class("glaze-flat-menu-card");
+        let list = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let glow = Glow::new(&list);
+        glow.root.set_hexpand(true);
+        card.append(&glow.root);
         let mut rows = Vec::new();
         for e in entries {
             match e {
                 Entry::Separator => {
                     let s = gtk4::Separator::new(gtk4::Orientation::Horizontal);
                     s.add_css_class("glaze-menu-sep");
-                    card.append(&s);
+                    list.append(&s);
                 }
                 Entry::Header(t) => {
                     let l = gtk4::Label::new(Some(t));
@@ -413,7 +501,17 @@ impl Menu {
                     l.set_xalign(0.0);
                     l.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                     l.set_max_width_chars(34);
-                    card.append(&l);
+                    if depth > 0 && self.side.get() == Side::Within {
+                        let back = gtk4::GestureClick::new();
+                        let m = Rc::downgrade(self);
+                        back.connect_released(move |_, _, _, _| {
+                            if let Some(m) = m.upgrade() {
+                                m.close_from(depth);
+                            }
+                        });
+                        l.add_controller(back);
+                    }
+                    list.append(&l);
                 }
                 Entry::Item {
                     icon,
@@ -433,12 +531,12 @@ impl Menu {
                         b.add_css_class("glaze-disabled");
                         Kind::Off
                     };
-                    card.append(&b);
+                    list.append(&b);
                     rows.push((b, label.to_lowercase(), kind, label.clone()));
                 }
                 Entry::Sub { icon, label, items } => {
                     let b = self.row(*icon, label, None, true);
-                    card.append(&b);
+                    list.append(&b);
                     rows.push((
                         b,
                         label.to_lowercase(),
@@ -464,42 +562,44 @@ impl Menu {
             });
             b.add_controller(motion);
         }
+        let card: gtk4::Widget = if depth == 0 {
+            card.upcast()
+        } else {
+            // Out of its row, or out of the menu it takes the place of.
+            let left = self.side.get() == Side::Left;
+            let from = (if left && align_to.is_some() { 1.0 } else { 0.0 }, 20.0);
+            Unfold::new(&card, from, self.ctx.motion.instant()).upcast()
+        };
+        card.set_valign(if self.up {
+            gtk4::Align::End
+        } else {
+            gtk4::Align::Start
+        });
         if let Some(anchor) = align_to {
             // Cascade: line the column up with its row (Windows 2000).
             let y = anchor
                 .compute_point(&self.outer, &gtk4::graphene::Point::new(0.0, 0.0))
                 .map(|p| p.y() as i32)
                 .unwrap_or(0);
-            let (_, nat_h, _, _) = card.measure(gtk4::Orientation::Vertical, -1);
-            let outer_h = self.outer.height().max(1);
             if self.up {
-                card.set_valign(gtk4::Align::End);
-                card.set_margin_bottom((outer_h - y - nat_h + 6).max(0));
+                let (_, nat_h, _, _) = card.measure(gtk4::Orientation::Vertical, -1);
+                let outer_h = self.outer.height().max(1);
+                card.set_margin_bottom((outer_h - y - nat_h + 5).max(0));
             } else {
-                card.set_valign(gtk4::Align::Start);
                 card.set_margin_top((y - 5).max(0));
             }
-            card.set_opacity(0.0);
-            let ms = self.ctx.tokens.metrics.motion_menu_ms as f64;
-            let c = card.clone();
-            self.anim.animate(
-                &format!("c{depth}o"),
-                0.0,
-                1.0,
-                ms,
-                move |v| c.set_opacity(v),
-                None,
-            );
-        } else {
-            card.set_valign(if self.up {
-                gtk4::Align::End
-            } else {
-                gtk4::Align::Start
-            });
         }
-        self.outer.append(&card);
+        // The room for submenus stays empty until one opens.
+        card.set_hexpand(false);
+        self.drop_leaving();
+        if self.side.get() == Side::Left {
+            self.outer.prepend(&card);
+        } else {
+            self.outer.append(&card);
+        }
         self.cols.borrow_mut().push(Col {
             card,
+            glow,
             rows,
             sel: Cell::new(None),
         });
@@ -566,6 +666,8 @@ impl Menu {
             }
         }
         col.sel.set(Some(idx));
+        let row = col.rows.get(idx).filter(|r| !matches!(r.2, Kind::Off));
+        col.glow.go(row.map(|r| r.0.upcast_ref()));
     }
 
     fn cancel_hover(&self) {
@@ -611,18 +713,9 @@ impl Menu {
             return;
         };
         let anchor: gtk4::Widget = self.cols.borrow()[depth].rows[idx].0.clone().upcast();
-        // Would the cascade leave the screen? Then drill down in place
-        // (the parent column is hidden, Left/Esc brings it back).
-        let drill = self.room.get().is_some_and(|(left, sw)| {
-            let shown: f64 = self
-                .cols
-                .borrow()
-                .iter()
-                .filter(|c| c.card.is_visible())
-                .map(|c| c.card.width() as f64 + 2.0)
-                .sum();
-            left + shown + 230.0 > sw
-        });
+        // Without room beside it the submenu takes the menu's place. Its title,
+        // Left and Esc bring that back.
+        let drill = self.side.get() == Side::Within;
         if drill {
             let title = self.cols.borrow()[depth].rows[idx].3.clone();
             if let Some(c) = self.cols.borrow().last() {
@@ -646,7 +739,12 @@ impl Menu {
         let mut cols = self.cols.borrow_mut();
         while cols.len() > depth.max(1) {
             if let Some(c) = cols.pop() {
-                self.outer.remove(&c.card);
+                match c.card.downcast_ref::<Unfold>() {
+                    Some(card) if self.side.get() != Side::Within => {
+                        card.leave(&self.outer, self.ctx.motion.instant())
+                    }
+                    _ => self.outer.remove(&c.card),
+                }
             }
         }
         if let Some(c) = cols.last() {
@@ -667,8 +765,23 @@ impl Menu {
         match self.kind(depth, idx) {
             Some(Kind::Act(f)) => {
                 self.cancel_hover();
-                self.pop.popdown();
-                f();
+                if self.ctx.motion.instant() {
+                    self.pop.popdown();
+                    f();
+                    return;
+                }
+                // The chosen row blinks once before the menu goes.
+                if self.chosen.replace(true) {
+                    return;
+                }
+                if let Some(c) = self.cols.borrow().get(depth) {
+                    c.glow.blink();
+                }
+                let pop = self.pop.clone();
+                glib::timeout_add_local_once(Duration::from_millis(110), move || {
+                    pop.popdown();
+                    f();
+                });
             }
             Some(Kind::Sub(_)) => {
                 self.cancel_hover();
@@ -770,5 +883,19 @@ impl Menu {
                 glib::Propagation::Stop
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn submenus_open_where_there_is_room() {
+        assert!(side(100.0, 212.0, 216.0, 1280.0) == Side::Right);
+        assert!(side(1064.0, 212.0, 216.0, 1280.0) == Side::Left);
+        assert!(side(80.0, 212.0, 216.0, 360.0) == Side::Within);
+        // Without submenus it never matters.
+        assert!(side(1064.0, 212.0, 0.0, 1280.0) == Side::Right);
     }
 }

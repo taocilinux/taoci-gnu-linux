@@ -36,6 +36,8 @@ pub struct Shell {
     cfg: RefCell<Rc<GlazeConfig>>,
     tokens: RefCell<Rc<ThemeTokens>>,
     provider: gtk4::CssProvider,
+    /// What the provider has.
+    css: RefCell<String>,
     registry: Rc<AppRegistry>,
     backend: Option<Rc<dyn Backend>>,
     panels: RefCell<Vec<Panel>>,
@@ -284,6 +286,7 @@ impl Shell {
             cfg: RefCell::new(Rc::new(cfg)),
             tokens: RefCell::new(Rc::new(tokens)),
             provider,
+            css: RefCell::default(),
             registry,
             backend,
             panels: RefCell::new(Vec::new()),
@@ -316,10 +319,12 @@ impl Shell {
         self.windows.borrow().clone()
     }
 
-    fn install_css(&self) {
+    /// Returns whether anything looks different now.
+    fn install_css(&self) -> bool {
         let cfg = self.cfg();
         let tokens = self.tokens();
         let motion = motion_settings(&cfg);
+        crate::knobs::engine(1.0 / motion.duration_scale.max(0.1), motion.instant());
         let css = tokens.to_gtk_css_full(
             CssOptions {
                 reduced_motion: motion.instant(),
@@ -331,15 +336,25 @@ impl Shell {
                 },
                 reduced_effects: cfg.appearance.reduced_effects,
                 texture_url: baked_texture_url(&cfg, &tokens),
+                glass: self
+                    .backend
+                    .as_ref()
+                    .is_some_and(|b| b.blur())
+                    .then_some(1.0 - cfg.motion.blur_clarity),
             },
             baked_panel_texture(&cfg, &tokens),
         );
+        if *self.css.borrow() == css {
+            return false;
+        }
         self.provider.load_from_string(&css);
         eprintln!(
             "[glaze-shell] installed {} bytes of theme CSS ({})",
             css.len(),
             tokens.label()
         );
+        self.css.replace(css);
+        true
     }
 
     fn ctx(self: &Rc<Self>) -> Ctx {
@@ -857,9 +872,12 @@ impl Shell {
         }
         let cfg = with_effective_scheme(loaded.config);
         let tokens = load_tokens(&cfg);
+        let same = same_desktop(&self.cfg(), &cfg) && *self.tokens() == tokens;
         *self.cfg.borrow_mut() = Rc::new(cfg);
         *self.tokens.borrow_mut() = Rc::new(tokens);
-        self.install_css();
+        if !self.install_css() && same {
+            return;
+        }
         self.build_panels();
         self.update_wallpaper();
         eprintln!(
@@ -1207,4 +1225,27 @@ fn setup_autohide(window: &gtk4::Window, ctx: &Ctx, position: PanelPosition, thi
         });
     }
     window.add_controller(motion);
+}
+
+/// Whether two configurations give the same desktop. The lock screen reads its
+/// own part when it starts.
+fn same_desktop(a: &GlazeConfig, b: &GlazeConfig) -> bool {
+    let mut a = a.clone();
+    a.lock = b.lock.clone();
+    a == *b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lock_screens_settings_leave_the_taskbar_alone() {
+        let was = GlazeConfig::default();
+        let mut now = was.clone();
+        now.lock.clock_size = 1.5;
+        assert!(same_desktop(&was, &now));
+        now.panel.clock_24h = !now.panel.clock_24h;
+        assert!(!same_desktop(&was, &now));
+    }
 }

@@ -14,7 +14,7 @@
 
 [package]
 name = "glaze-settings"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT"
@@ -26,6 +26,13 @@ publish = false
 [dependencies]
 glaze-common = { path = "../../crates/glaze-common" }
 glaze-design = { path = "../../crates/glaze-design" }
+# Draws the preview of the lock screen page. Only the drawing, not the program.
+glaze-lock-ui = { path = "../../crates/glaze-lock-ui", default-features = false }
+glaze-core-shell = { path = "../../crates/glaze-core-shell" }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+# The springs of the switches and sliders. Links sysanim, which is GPL, so the
+# built app is too. The sources in this app stay MIT.
+glaze-motion = { path = "../../crates/glaze-motion" }
 glaze-wm = { path = "../../crates/glaze-wm" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

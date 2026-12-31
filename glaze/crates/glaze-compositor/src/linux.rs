@@ -400,6 +400,30 @@ impl ControlTarget for State {
             .collect();
         true
     }
+    fn blur(&mut self) -> bool {
+        // The shell asks right after the file changed, maybe before we saw it.
+        self.reload_config(false);
+        let p = self.params();
+        p.blur && !p.core
+    }
+    fn popup_style(&mut self, style: &str) {
+        self.next_popup = Some(style.to_owned());
+    }
+    fn set_previews(&mut self, size: (i32, i32), rects: &[control::RectMsg]) -> bool {
+        self.previews = crate::pop::Previews {
+            size,
+            items: rects
+                .iter()
+                .map(|r| {
+                    let place =
+                        smithay::utils::Rectangle::new((r.x, r.y).into(), (r.w, r.h).into());
+                    (r.id.clone(), place)
+                })
+                .collect(),
+        };
+        self.needs_redraw = true;
+        true
+    }
     fn lock(&mut self) {
         self.start_locker();
     }

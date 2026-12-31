@@ -71,12 +71,12 @@ pub fn build(app: &App) -> gtk::Widget {
             .unwrap_or(0);
         let uf = user_file.clone();
         let role = *role;
-        let (r, _) = widgets::dropdown(app, id, &labels, sel, None, false, move |a, i| {
+        let (r, _) = widgets::dropdown(app, id, &labels, sel, None, move |a, i| {
             if ids[i].is_empty() {
                 return Err("choose an installed app".into());
             }
             desktop_apps::set_role_default(&uf, &role, &ids[i])?;
-            a.toast(&format!("{}: {}", role.title, ids[i]), false);
+            a.toast(&format!("{}: {}", role.title, ids[i]));
             Ok(())
         });
         card.add(&r.root);

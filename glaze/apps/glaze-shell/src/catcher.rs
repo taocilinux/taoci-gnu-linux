@@ -75,8 +75,8 @@ fn window() -> Option<gtk4::Window> {
     })
 }
 
-/// Close the open menu when the taskbar is pressed anywhere but on the button
-/// that opened it, which toggles the menu itself.
+/// Close the open menu when the taskbar is pressed anywhere but on the buttons
+/// of that menu, which toggle it themselves.
 pub fn watch_panel(panel: &gtk4::Window) {
     let click = gtk4::GestureClick::new();
     click.set_button(0);
@@ -89,7 +89,7 @@ pub fn watch_panel(panel: &gtk4::Window) {
         let mut widget = panel.pick(x, y, gtk4::PickFlags::DEFAULT);
         let mut on_opener = false;
         while let Some(w) = widget {
-            on_opener |= w.has_css_class("glaze-open");
+            on_opener |= w.has_css_class("glaze-open") || w.has_css_class("glaze-opener");
             widget = w.parent();
         }
         if on_panel && !on_opener {

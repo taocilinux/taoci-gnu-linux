@@ -24,6 +24,9 @@ pub struct CssOptions {
     /// URL of the pre-rendered, intensity-baked paper texture tile for
     /// surfaces (`file:///...png`), or `None` for plain fills.
     pub texture_url: Option<String>,
+    /// The compositor blurs what is behind panels, so fill them this much, 0
+    /// to 1. `None` for solid ones.
+    pub glass: Option<f64>,
 }
 
 impl Default for CssOptions {
@@ -34,6 +37,7 @@ impl Default for CssOptions {
             duration_scale: 1.0,
             reduced_effects: false,
             texture_url: None,
+            glass: None,
         }
     }
 }
@@ -344,6 +348,12 @@ impl ThemeTokens {
              transition: background-color {micro}ms {ease}, border-color {micro}ms {ease};\n}}\n\
              .glaze-popover button.glaze-card-row:hover {{ background-color: @glaze_accent_soft; color: @glaze_accent_soft_text; }}\n\
              .glaze-popover button.glaze-card-row.glaze-active {{ box-shadow: inset 2px 0 0 0 @glaze_accent; font-weight: {weight}; }}\n\
+             .glaze-popover button.glaze-live-tile {{ padding: 7px 8px 8px 8px; border-radius: 6px; }}\n\
+             .glaze-popover button.glaze-live-tile:hover {{ background-color: alpha(@glaze_ink, 0.10); }}\n\
+             .glaze-popover button.glaze-live-tile.glaze-active {{ background-color: alpha(@glaze_ink, 0.06); }}\n\
+             .glaze-popover button.glaze-live-tile.glaze-active:hover {{ background-color: alpha(@glaze_ink, 0.13); }}\n\
+             .glaze-popover button.glaze-live-close {{ min-width: 24px; min-height: 24px; margin: 3px 4px; border-radius: 5px; opacity: 0.75; }}\n\
+             .glaze-popover button.glaze-live-close:hover {{ background-color: @glaze_danger; opacity: 1; }}\n\
              .glaze-popover button.glaze-card-close {{ min-width: 18px; min-height: 18px; border-radius: 3px; color: @glaze_ink; opacity: 0.7; }}\n\
              .glaze-popover button.glaze-card-close:hover {{ background-color: @glaze_accent_soft; opacity: 1; }}\n",
             rs = (r - 1).max(0),
@@ -450,18 +460,19 @@ impl ThemeTokens {
         // Shared flat context menu (menu.rs).
         css.push_str(&format!(
             "popover.glaze-flat-menu, popover.glaze-flat-menu > contents {{ background: none; border: none; box-shadow: none; padding: 0; }}\n\
-             .glaze-menu-card.glaze-flat-menu-card {{ padding: 4px 0; min-width: 220px; margin: 0; border-radius: 0; \
+             .glaze-menu-card.glaze-flat-menu-card {{ padding: 4px; min-width: 212px; margin: 0; border-radius: 9px; \
              background-image: none; background-color: @glaze_surface_raised; border: 1px solid alpha(@glaze_ink, 0.14); \
              box-shadow: 0 2px 8px alpha(black, 0.30); }}\n\
-             .glaze-popover button.glaze-mrow {{ min-height: 40px; padding: 0 20px 0 14px; border-radius: 0; border: none; \
+             .glaze-popover button.glaze-mrow {{ min-height: 32px; padding: 0 12px 0 10px; border-radius: 6px; border: none; \
              outline: none; box-shadow: none; background-image: none; color: @glaze_text_primary; transition: none; }}\n\
-             .glaze-popover button.glaze-mrow:hover, .glaze-popover button.glaze-mrow.glaze-selected {{ \
-             background-color: alpha(@glaze_ink, 0.10); color: @glaze_text_primary; }}\n\
-             .glaze-popover button.glaze-mrow:active {{ background-color: alpha(@glaze_ink, 0.16); }}\n\
+             .glaze-glow {{ color: alpha(@glaze_ink, 0.10); }}\n\
+             .glaze-glow.glaze-spotlight {{ color: alpha(@glaze_ink, 0.16); }}\n\
+             .glaze-popover button.glaze-mrow:hover, .glaze-popover button.glaze-mrow.glaze-selected, \
+             .glaze-popover button.glaze-mrow:active {{ background: none; color: @glaze_text_primary; }}\n\
              .glaze-popover button.glaze-mrow.glaze-disabled {{ opacity: 0.45; }}\n\
              .glaze-popover button.glaze-mrow.glaze-disabled:hover, .glaze-popover button.glaze-mrow.glaze-disabled.glaze-selected \
              {{ background: none; color: @glaze_text_primary; }}\n\
-             .glaze-flat-menu-card .glaze-menu-sep {{ margin: 4px 0; }}\n\
+             .glaze-popover .glaze-flat-menu-card .glaze-menu-sep {{ margin: 4px 10px; background-color: alpha(@glaze_ink, 0.10); }}\n\
              .glaze-mrow-accel {{ color: @glaze_text_secondary; font-size: {ss:.2}pt; margin-left: 18px; }}\n\
              .glaze-menu-header {{ color: @glaze_text_secondary; font-size: {ss:.2}pt; font-weight: 600; padding: 6px 12px 4px 10px; }}\n",
             ss = ty.small_size_pt + 0.5,
@@ -537,18 +548,18 @@ impl ThemeTokens {
             pad = m.panel_padding + m.spacing,
         ));
 
-        // Windows 10 menus everywhere; on the classic bar, a flush Start pane. Square,
-        // solid, compact rows, a neutral hover (no accent wash, no glow),
+        // Windows 10 menus everywhere; on the classic bar, a flush Start pane. Compact
+        // rows in a softly rounded card, a neutral hover (no accent wash, no glow),
         // and no border or offset shadow where the pane meets the taskbar.
         css.push_str(
-            "popover.glaze-popover > contents {\n  border-radius: 0;\n  padding: 4px 0;\n  \
+            "popover.glaze-popover > contents {\n  border-radius: 9px;\n  padding: 4px;\n  \
              background-image: none;\n  border: 1px solid alpha(@glaze_ink, 0.16);\n  \
              box-shadow: 0 2px 8px alpha(black, 0.35);\n}\n\
              popover.glaze-popover.glaze-flat-menu > contents { border: none; box-shadow: none; padding: 0; \
              background: none; }\n\
              popover.glaze-popover button.glaze-menu-item,\n\
              popover.glaze-popover button.glaze-menu-row {\n  \
-             min-height: 32px;\n  border-radius: 0;\n  padding: 0 16px 0 12px;\n  background-image: none;\n  \
+             min-height: 32px;\n  border-radius: 6px;\n  padding: 0 12px 0 10px;\n  background-image: none;\n  \
              box-shadow: none;\n  transition: none;\n}\n\
              popover.glaze-popover button.glaze-menu-item:hover,\n\
              popover.glaze-popover button.glaze-menu-row:hover,\n\
@@ -556,7 +567,7 @@ impl ThemeTokens {
              background-color: alpha(@glaze_ink, 0.10);\n  color: @glaze_text_primary;\n}\n\
              popover.glaze-popover button.glaze-menu-item:active,\n\
              popover.glaze-popover button.glaze-menu-row:active { background-color: alpha(@glaze_ink, 0.16); }\n\
-             popover.glaze-popover .glaze-menu-sep { margin: 4px 0; }\n\
+             popover.glaze-popover .glaze-menu-sep { margin: 4px 10px; }\n\
              .glaze-style-bar .glaze-start-pane-card { border: none; border-radius: 0; box-shadow: none; }\n\
              .glaze-style-bar button.glaze-start-button, .glaze-style-bar button.glaze-bar-button,\n\
              .glaze-style-bar button.glaze-task-button,\n\
@@ -594,7 +605,6 @@ impl ThemeTokens {
              .glaze-style-bar button.glaze-task-button:active > * {{ transform: scale(0.94); }}\n\
              .glaze-style-bar button.glaze-task-button.glaze-minimized {{ background-color: transparent; border: none; }}\n\
              .glaze-style-bar button.glaze-task-button.glaze-minimized > overlay > box {{ opacity: 0.7; }}\n\
-             .glaze-style-bar button.glaze-task-button.glaze-group {{ box-shadow: inset -3px 0 0 -1px alpha(@glaze_ink, 0.18); }}\n\
              .glaze-style-bar .glaze-underline {{ min-height: 2px; border-radius: 0; margin-bottom: 0; }}\n\
              .glaze-style-bar .glaze-tray-well, .glaze-style-bar .glaze-segmented {{ background: none; border: none; \
              box-shadow: none; padding: 0; min-height: {bh}px; }}\n\
@@ -617,6 +627,10 @@ impl ThemeTokens {
              .glaze-start-pane-card {{ background-color: @glaze_surface_raised; background-image: {texture}; \
              background-repeat: repeat; border: {sw} solid @glaze_border; border-bottom: none; border-radius: 0; \
              box-shadow: {popover_sh}; color: @glaze_text_primary; font-family: {ui}; font-size: {fs:.2}pt; }}\n\
+             popover.glaze-start-pane.glaze-on-bottom > contents, popover.glaze-start-pane.glaze-on-bottom .glaze-start-pane-card {{ border-radius: 9px 9px 0 0; }}\n\
+             popover.glaze-start-pane.glaze-on-top > contents, popover.glaze-start-pane.glaze-on-top .glaze-start-pane-card {{ border-radius: 0 0 9px 9px; }}\n\
+             popover.glaze-start-pane.glaze-on-left > contents, popover.glaze-start-pane.glaze-on-left .glaze-start-pane-card {{ border-radius: 0 9px 9px 0; }}\n\
+             popover.glaze-start-pane.glaze-on-right > contents, popover.glaze-start-pane.glaze-on-right .glaze-start-pane-card {{ border-radius: 9px 0 0 9px; }}\n\
              .glaze-start-rail {{ background-color: @glaze_surface_raised; padding: 4px 0; \
              transition: box-shadow {micro}ms {ease}; }}\n\
              .glaze-start-rail.glaze-rail-open {{ box-shadow: 3px 0 0 0 alpha(@glaze_ink, 0.10); \
@@ -628,7 +642,7 @@ impl ThemeTokens {
              .glaze-start-pane *:drop(active) {{ box-shadow: none; outline: none; }}\n\
              .glaze-start-pane button:drop(active) {{ outline: 2px solid alpha(@glaze_ink, 0.55); \
              outline-offset: -2px; }}\n\
-             .glaze-start-list {{ padding: 6px 4px; }}\n\
+             .glaze-start-list {{ padding: 14px 8px; }}\n\
              .glaze-start-search {{ padding: 16px; }}\n\
              .glaze-start-search list {{ background: none; color: @glaze_text_primary; }}\n\
              .glaze-start-search row {{ min-height: 36px; padding: 0 10px; }}\n\
@@ -641,12 +655,13 @@ impl ThemeTokens {
              .glaze-start-pane button.glaze-start-row {{ min-height: 36px; padding: 0 10px; border-radius: 0; \
              transition: background-color {micro}ms {ease}; }}\n\
              .glaze-start-pane button.glaze-start-row:hover {{ background-color: alpha(@glaze_ink, 0.08); }}\n\
+             .glaze-start-pane .glaze-glowing button:hover {{ background: none; }}\n\
              .glaze-start-pane button.glaze-start-row:active {{ background-color: alpha(@glaze_ink, 0.14); }}\n\
-             .glaze-start-jump {{ background-color: @glaze_surface_raised; border: {sw} solid @glaze_border; padding: 8px; \
-             box-shadow: {popover_sh}; }}\n\
-             .glaze-start-pane button.glaze-start-jump-key {{ min-width: 44px; min-height: 40px; border-radius: 0; \
+             .glaze-start-jump {{ padding: 14px 8px; }}\n\
+             .glaze-start-pane button.glaze-start-jump-key {{ min-width: 44px; min-height: 48px; padding: 0; border-radius: 0; \
              font-weight: {weight}; }}\n\
-             .glaze-start-pane button.glaze-start-jump-key:hover {{ background-color: @glaze_accent_soft; }}\n\
+             .glaze-start-pane button.glaze-start-jump-key:hover {{ background: none; }}\n\
+             .glaze-start-pane button.glaze-start-jump-key:disabled {{ color: alpha(@glaze_ink, 0.32); }}\n\
              .glaze-start-tiles {{ padding: 8px 16px 16px 12px; }}\n\
              .glaze-tile-group {{ font-size: {fs:.2}pt; color: @glaze_text_primary; margin: 10px 2px 8px 2px; }}\n\
              .glaze-start-pane button.glaze-tile {{ border-radius: 0; padding: 6px; border: {sw} solid transparent; \
@@ -718,6 +733,22 @@ impl ThemeTokens {
                  .glaze-style-bar button.glaze-start-button:focus-visible { outline: none; }\n",
             );
         }
+        css.push_str(".glaze-knob:disabled { opacity: 0.45; }\n");
+        if let (Some(fill), true) = (opts.glass, effects) {
+            css.push_str(&
+                "window.glaze-panel-window { background: none; }\n\
+                 .glaze-panel, .glaze-nav-bar { background-color: alpha(@glaze_panel, FILL); background-image: none; }\n\
+                 popover.glaze-popover:not(.glaze-flat-menu):not(.glaze-start-pane):not(.glaze-classic-menu):not(.glaze-calendar-popover) > contents,\n\
+                 .glaze-menu-card, .glaze-menu-card.glaze-flat-menu-card, .glaze-toast, .glaze-launcher, .glaze-menu,\n\
+                 .glaze-start-pane-card, .glaze-style-bar .glaze-start-pane-card {\n  \
+                 background-color: alpha(@glaze_surface_raised, FILL);\n  background-image: none;\n}\n\
+                 .glaze-menu-card.glaze-flat-menu-card, popover.glaze-popover > contents, .glaze-toast {\n  \
+                 box-shadow: 0 2px 8px alpha(black, 0.30), inset 0 1px 0 0 alpha(white, 0.10);\n}\n\
+                 .glaze-start-rail { background-color: transparent; background-image: none; }\n\
+                 .glaze-start-rail.glaze-rail-open { background-color: @glaze_surface_raised; }\n"
+                .replace("FILL", &format!("{fill:.2}")),
+            );
+        }
         css
     }
 }
@@ -736,6 +767,21 @@ mod tests {
             }
         }
         v
+    }
+
+    #[test]
+    fn glass_is_only_there_when_something_blurs_behind_it() {
+        let css = |glass: Option<f64>, reduced_effects| {
+            ThemeTokens::default_clay().to_gtk_css_with(CssOptions {
+                glass,
+                reduced_effects,
+                ..CssOptions::default()
+            })
+        };
+        assert!(css(Some(0.5), false).contains("alpha(@glaze_panel, 0.50)"));
+        for plain in [css(None, false), css(Some(0.5), true)] {
+            assert!(!plain.contains("alpha(@glaze_panel"));
+        }
     }
 
     #[test]

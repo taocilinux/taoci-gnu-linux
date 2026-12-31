@@ -463,6 +463,8 @@ pub struct TitleState {
     pub hovered: Option<Button>,
     pub pressed: Option<Button>,
     pub maximized: bool,
+    /// Pixels to a unit, 2 on a HiDPI screen.
+    pub scale: i32,
 }
 
 /// Font search order for title text (first that loads wins).
@@ -494,19 +496,40 @@ pub fn load_title_font() -> Option<(FontVec, String)> {
 /// A premultiplied ARGB8888 (little-endian: B, G, R, A bytes) pixel buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Canvas {
+    /// Size of `data` in pixels.
     pub width: i32,
     pub height: i32,
     pub data: Vec<u8>,
+    /// Pixels to a unit. All but `blend` and `pixel` take units.
+    pub scale: i32,
 }
 
 impl Canvas {
     pub fn new(width: i32, height: i32) -> Self {
-        let width = width.max(1);
-        let height = height.max(1);
+        Self::scaled(width, height, 1)
+    }
+
+    /// `width` by `height` units with `scale` pixels to each.
+    pub fn scaled(width: i32, height: i32, scale: i32) -> Self {
+        let scale = scale.max(1);
+        let width = width.max(1) * scale;
+        let height = height.max(1) * scale;
         Self {
             width,
             height,
             data: vec![0; (width * height * 4) as usize],
+            scale,
+        }
+    }
+
+    /// Paint every pixel of `r` with `cover`, which gets its middle in units.
+    fn cover(&mut self, r: Rect, c: Rgba, cover: impl Fn(f64, f64) -> f64) {
+        let k = self.scale;
+        for y in (r.y * k).max(0)..((r.y + r.h) * k).min(self.height) {
+            for x in (r.x * k).max(0)..((r.x + r.w) * k).min(self.width) {
+                let at = |v: i32| (f64::from(v) + 0.5) / f64::from(k);
+                self.blend(x, y, c, cover(at(x), at(y)) as f32);
+            }
         }
     }
 
@@ -545,16 +568,14 @@ impl Canvas {
     }
 
     pub fn fill_rect(&mut self, r: Rect, c: Rgba) {
-        for y in r.y.max(0)..(r.y + r.h).min(self.height) {
-            for x in r.x.max(0)..(r.x + r.w).min(self.width) {
-                self.blend(x, y, c, 1.0);
-            }
-        }
+        self.cover(r, c, |_, _| 1.0);
     }
 
     /// Anti-aliased line of `width` px between two points (pixel centres at
     /// `.5`), by distance-to-segment coverage. Cheap enough for 9 px glyphs.
     pub fn line(&mut self, (x0, y0): (f64, f64), (x1, y1): (f64, f64), width: f64, c: Rgba) {
+        let k = f64::from(self.scale);
+        let [x0, y0, x1, y1, width] = [x0, y0, x1, y1, width].map(|v| v * k);
         let half = width / 2.0;
         let minx = (x0.min(x1) - half - 1.0).floor() as i32;
         let maxx = (x0.max(x1) + half + 1.0).ceil() as i32;
@@ -586,37 +607,25 @@ impl Canvas {
 pub fn paint_title_bar(state: &TitleState, palette: &Palette, font: Option<&FontVec>) -> Canvas {
     let w = state.width.max(BUTTON_W * 3 + 16);
     let h = TITLE_H;
-    let mut c = Canvas::new(w, h);
+    let mut c = Canvas::scaled(w, h, state.scale);
     let bg = if state.focused {
         palette.title_bg
     } else {
         palette.title_bg_inactive
     };
     let radius = if state.maximized { 0.0 } else { RADIUS };
+    let k = f64::from(c.scale);
 
     // Background with rounded top corners (coverage-based AA), hairline around.
-    for y in 0..h {
-        for x in 0..w {
-            let cov = corner_coverage(x, y, w, radius);
-            if cov > 0.0 {
-                c.blend(x, y, bg, cov);
-            }
-        }
-    }
+    c.cover(Rect::new(0, 0, w, h), bg, |x, y| {
+        corner_coverage(x, y, f64::from(w), radius, k)
+    });
     // Hairline: top edge, sides, and the separator under the title.
-    for x in 0..w {
-        let cov_top = edge_coverage(x, w, radius);
-        if cov_top > 0.0 {
-            c.blend(x, 0, palette.stroke, cov_top);
-        }
-        c.blend(x, h - 1, palette.stroke, 1.0);
-    }
-    for y in 0..h {
-        if (y as f64) >= radius {
-            c.blend(0, y, palette.stroke, 1.0);
-            c.blend(w - 1, y, palette.stroke, 1.0);
-        }
-    }
+    let r = radius.ceil() as i32;
+    c.fill_rect(Rect::new(r, 0, w - 2 * r, 1), palette.stroke);
+    c.fill_rect(Rect::new(0, h - 1, w, 1), palette.stroke);
+    c.fill_rect(Rect::new(0, r, 1, h - r), palette.stroke);
+    c.fill_rect(Rect::new(w - 1, r, 1, h - r), palette.stroke);
     if radius > 0.0 {
         stroke_corner_arcs(&mut c, w, radius, palette.stroke);
     }
@@ -693,70 +702,46 @@ pub fn paint_title_bar(state: &TitleState, palette: &Palette, font: Option<&Font
     c
 }
 
-fn corner_coverage(x: i32, y: i32, w: i32, r: f64) -> f32 {
-    if r <= 0.0 {
-        return 1.0;
-    }
-    let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+/// Coverage of the pixel around `px`, `py`, with `k` pixels to a unit.
+fn corner_coverage(px: f64, py: f64, w: f64, r: f64, k: f64) -> f64 {
     let cx = if px < r {
         r
-    } else if px > w as f64 - r {
-        w as f64 - r
+    } else if px > w - r {
+        w - r
     } else {
         return 1.0;
     };
-    if py > r {
+    if r <= 0.0 || py > r {
         return 1.0;
     }
     let d = ((px - cx).powi(2) + (py - r).powi(2)).sqrt();
-    (r - d + 0.5).clamp(0.0, 1.0) as f32
-}
-
-fn edge_coverage(x: i32, w: i32, r: f64) -> f32 {
-    if (x as f64) < r || (x as f64) >= w as f64 - r {
-        0.0
-    } else {
-        1.0
-    }
+    ((r - d) * k + 0.5).clamp(0.0, 1.0)
 }
 
 fn stroke_corner_arcs(c: &mut Canvas, w: i32, r: f64, color: Rgba) {
-    let ri = r.ceil() as i32 + 1;
-    for y in 0..ri {
-        for x in 0..ri {
-            for &(px, cx) in &[(x, r), (w - 1 - x, w as f64 - r)] {
-                let fx = px as f64 + 0.5;
-                let fy = y as f64 + 0.5;
-                let d = ((fx - cx).powi(2) + (fy - r).powi(2)).sqrt();
-                let in_quadrant =
-                    fy <= r + 0.5 && ((px as f64) < r + 0.5 || (px as f64) >= w as f64 - r - 1.5);
-                if in_quadrant {
-                    let cov = (1.0 - ((d - (r - 0.5)).abs())).clamp(0.0, 1.0);
-                    if cov > 0.0 {
-                        c.blend(px, y, color, cov as f32);
-                    }
-                }
-            }
-        }
+    let ri = r.ceil() as i32;
+    let k = f64::from(c.scale);
+    for (x, cx) in [(0, r), (w - ri, f64::from(w) - r)] {
+        c.cover(Rect::new(x, 0, ri, ri), color, |x, y| {
+            let d = ((x - cx).powi(2) + (y - r).powi(2)).sqrt();
+            ((0.5 - (d - (r - 0.5)).abs()) * k + 0.5).clamp(0.0, 1.0)
+        });
     }
 }
 
 fn fill_round_rect(c: &mut Canvas, r: Rect, radius: f64, color: Rgba) {
-    for y in r.y..r.y + r.h {
-        for x in r.x..r.x + r.w {
-            let fx = x as f64 + 0.5 - r.x as f64;
-            let fy = y as f64 + 0.5 - r.y as f64;
-            let qx = fx.min(r.w as f64 - fx);
-            let qy = fy.min(r.h as f64 - fy);
-            let cov = if qx < radius && qy < radius {
-                let d = ((radius - qx).powi(2) + (radius - qy).powi(2)).sqrt();
-                (radius - d + 0.5).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            c.blend(x, y, color, cov as f32);
+    let k = f64::from(c.scale);
+    let [rx, ry, rw, rh] = [r.x, r.y, r.w, r.h].map(f64::from);
+    c.cover(r, color, |x, y| {
+        let (fx, fy) = (x - rx, y - ry);
+        let (qx, qy) = (fx.min(rw - fx), fy.min(rh - fy));
+        if qx < radius && qy < radius {
+            let d = ((radius - qx).powi(2) + (radius - qy).powi(2)).sqrt();
+            ((radius - d) * k + 0.5).clamp(0.0, 1.0)
+        } else {
+            1.0
         }
-    }
+    });
 }
 
 fn rect_outline(c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, color: Rgba) {
@@ -815,8 +800,11 @@ fn draw_text(c: &mut Canvas, font: &FontVec, text: &str, x0: f32, max_w: f32, co
         if let Some(p) = prev {
             x += sf.kern(p, id);
         }
-        let glyph =
-            id.with_scale_and_position(PxScale::from(TITLE_PX), ab_glyph::point(x, baseline));
+        let k = c.scale as f32;
+        let glyph = id.with_scale_and_position(
+            PxScale::from(TITLE_PX * k),
+            ab_glyph::point(x * k, baseline * k),
+        );
         x += sf.h_advance(id);
         prev = Some(id);
         if let Some(outlined) = font.outline_glyph(glyph) {
@@ -877,7 +865,9 @@ pub fn draw_text_px(
         if let Some(p) = prev {
             x += sf.kern(p, id);
         }
-        let glyph = id.with_scale_and_position(PxScale::from(px), ab_glyph::point(x, baseline));
+        let k = c.scale as f32;
+        let glyph =
+            id.with_scale_and_position(PxScale::from(px * k), ab_glyph::point(x * k, baseline * k));
         x += sf.h_advance(id);
         prev = Some(id);
         if let Some(outlined) = font.outline_glyph(glyph) {
@@ -916,12 +906,13 @@ pub fn paint_switcher(
     selected: usize,
     palette: &Palette,
     font: Option<&FontVec>,
+    scale: i32,
 ) -> Canvas {
     let n = rows.len().clamp(1, SWITCHER_MAX_ROWS);
     let card_w = SWITCHER_W;
     let card_h = SWITCHER_PAD * 2 + 22 + n as i32 * SWITCHER_ROW_H;
     let off = SHADOW_OFFSET;
-    let mut c = Canvas::new(card_w + off, card_h + off);
+    let mut c = Canvas::scaled(card_w + off, card_h + off, scale);
     let radius = 6.0;
     // Offset sheet (hard, faint) then the card.
     fill_round_rect(
@@ -1042,7 +1033,29 @@ mod tests {
             hovered: None,
             pressed: None,
             maximized: false,
+            scale: 1,
         }
+    }
+
+    #[test]
+    fn a_hidpi_title_bar_is_the_same_bar_with_more_pixels() {
+        let p = Palette::clay_dark();
+        let one = paint_title_bar(&state(true), &p, None);
+        let two = TitleState {
+            scale: 2,
+            ..state(true)
+        };
+        let two = paint_title_bar(&two, &p, None);
+        assert_eq!((two.width, two.height), (one.width * 2, one.height * 2));
+        // The hairline below, the accent tab and the plain middle.
+        for (x, y) in [(200, one.height - 1), (200, 1), (200, 12), (0, 20)] {
+            for (dx, dy) in [(0, 0), (1, 1)] {
+                assert_eq!(two.pixel(x * 2 + dx, y * 2 + dy), one.pixel(x, y));
+            }
+        }
+        // Both corners are cut off alike.
+        assert_eq!(two.pixel(0, 0)[3], 0);
+        assert_eq!(two.pixel(two.width - 1, 0)[3], 0);
     }
 
     #[test]
@@ -1183,7 +1196,7 @@ mod tests {
                 minimized: true,
             },
         ];
-        let c = paint_switcher(&rows, 1, &p, None);
+        let c = paint_switcher(&rows, 1, &p, None, 1);
         assert_eq!(c.width, SWITCHER_W + SHADOW_OFFSET);
         // Card body is the title-bar cream; the edge is the hairline.
         assert_eq!(c.pixel(SWITCHER_W / 2, 12), [0xF3, 0xEF, 0xE6, 255]);

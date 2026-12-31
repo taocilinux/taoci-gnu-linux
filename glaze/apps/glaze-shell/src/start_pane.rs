@@ -4,9 +4,9 @@
 //! taskbar's top-left corner with
 //! - a 48 px icon rail (menu toggle on top; account, documents, pictures,
 //!   settings and power at the bottom). The menu toggle expands the rail
-//!   over the list with labels (width spring), without resizing the popup;
-//! - an A-Z app list with letter headers; a header opens a letter grid to
-//!   jump; typing opens the app search page;
+//!   over the list with labels (see `drawer`), without resizing the popup;
+//! - an A-Z app list with letter headers; a header zooms the list out into
+//!   all letters, to jump to one; typing opens the app search page;
 //! - a tile area with named groups of flat square tiles in three sizes
 //!   (small 1x1, wide 2x1, large 2x2 on a 100 px grid) in paper, ink and
 //!   terracotta fills. Tiles can be dragged to reorder, and right-click
@@ -32,9 +32,13 @@ use crate::anim::Animator;
 use crate::icons;
 use crate::ink::Glyph;
 use crate::menu::{self, Entry};
+use crate::morph::Morph;
 use crate::panel_ui::{self, Ctx};
 use crate::slide::SlideBin;
 
+/// The pages of the card.
+const START: usize = 0;
+const SEARCH: usize = 1;
 const RAIL: i32 = 48;
 const RAIL_OPEN: i32 = 208;
 const LIST_W: i32 = 272;
@@ -242,10 +246,9 @@ enum Scope {
 
 struct Pane {
     pop: gtk4::Popover,
-    card: gtk4::Box,
+    card: Morph,
     slide: SlideBin,
     content: gtk4::Box,
-    pages: gtk4::Stack,
     search: gtk4::Box,
     search_entry: gtk4::Entry,
     search_status: gtk4::Label,
@@ -262,9 +265,9 @@ struct Pane {
     list_scroll: gtk4::ScrolledWindow,
     tiles_box: gtk4::Box,
     rail: gtk4::Box,
-    rail_labels: RefCell<Vec<gtk4::Label>>,
-    rail_open: Cell<bool>,
-    jump: gtk4::Box,
+    drawer: crate::drawer::Drawer,
+    jump: gtk4::Grid,
+    zoom: crate::zoom::Zoom,
     ctx: Ctx,
     anim: Animator,
     groups: RefCell<Vec<Group>>,
@@ -295,10 +298,17 @@ pub fn attach(
     pop.set_focusable(true);
     pop.set_parent(button);
     pop.set_position(panel_ui::popover_position(position));
+    // Square where it stands on the taskbar.
+    pop.add_css_class(match panel_ui::popover_position(position) {
+        gtk4::PositionType::Top => "glaze-on-bottom",
+        gtk4::PositionType::Bottom => "glaze-on-top",
+        gtk4::PositionType::Right => "glaze-on-left",
+        _ => "glaze-on-right",
+    });
     pop.set_halign(gtk4::Align::Start);
 
-    let card = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    card.add_css_class("glaze-start-pane-card");
+    let plate = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    plate.add_css_class("glaze-start-pane-card");
 
     let overlay = gtk4::Overlay::new();
     let content = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -311,8 +321,18 @@ pub fn attach(
     list_scroll.set_size_request(LIST_W, -1);
     list_scroll.add_css_class("glaze-start-list");
     let list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    list_scroll.set_child(Some(&list_box));
-    content.append(&list_scroll);
+    let glow = crate::glow::Glow::new(&list_box);
+    glow.follow();
+    list_scroll.set_child(Some(&glow.root));
+    // All letters, where the list is (see `show_jump`).
+    let jump = gtk4::Grid::new();
+    jump.add_css_class("glaze-start-jump");
+    jump.set_column_homogeneous(true);
+    let light = crate::glow::Glow::new(&jump);
+    light.root.set_valign(gtk4::Align::Start);
+    light.spotlight();
+    let zoom = crate::zoom::Zoom::new(&list_scroll, &light.root);
+    content.append(&zoom);
 
     let tiles_scroll = gtk4::ScrolledWindow::new();
     tiles_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
@@ -325,23 +345,12 @@ pub fn attach(
 
     let rail = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     rail.add_css_class("glaze-start-rail");
-    rail.set_halign(gtk4::Align::Start);
-    rail.set_size_request(RAIL, -1);
     let rail_scroll = gtk4::ScrolledWindow::new();
     rail_scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
-    rail_scroll.set_halign(gtk4::Align::Start);
     rail_scroll.set_child(Some(&rail));
-    overlay.add_overlay(&rail_scroll);
-
-    // Letter grid for jump-to-letter (hidden until a header is clicked).
-    let jump = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    jump.add_css_class("glaze-start-jump");
-    jump.set_halign(gtk4::Align::Start);
-    jump.set_valign(gtk4::Align::Start);
-    jump.set_margin_start(RAIL + 16);
-    jump.set_margin_top(16);
-    jump.set_visible(false);
-    overlay.add_overlay(&jump);
+    let drawer = crate::drawer::Drawer::new(&rail_scroll, RAIL, RAIL_OPEN);
+    drawer.set_halign(gtk4::Align::Start);
+    overlay.add_overlay(&drawer);
 
     let search = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     search.add_css_class("glaze-start-search");
@@ -409,12 +418,11 @@ pub fn attach(
     search.append(&split);
     search.append(&search_field);
 
-    let pages = gtk4::Stack::new();
-    pages.set_vhomogeneous(false);
-    pages.set_hexpand(true);
-    pages.add_named(&overlay, Some("start"));
-    pages.add_named(&search, Some("search"));
-    card.append(&pages);
+    let card = Morph::new(
+        plate.upcast_ref(),
+        [overlay.upcast_ref(), search.upcast_ref()],
+        position == PanelPosition::Top,
+    );
     let slide = SlideBin::new(&card);
     pop.set_child(Some(&slide));
 
@@ -449,12 +457,7 @@ pub fn attach(
                 search.remove_css_class("compact-search");
                 search.set_spacing(12);
             }
-            card.set_size_request(w, h);
-            if let Some(pages) = card.first_child().and_downcast::<gtk4::Stack>() {
-                if pages.visible_child_name().as_deref() == Some("search") {
-                    card.set_height_request(h.min(520));
-                }
-            }
+            card.set_sizes(w, [h, h.min(520)]);
         }
     };
     if let Some(monitor) = monitor {
@@ -463,13 +466,6 @@ pub fn attach(
             fit(g.width(), g.height());
         };
         refresh(monitor);
-        let weak = monitor.downgrade();
-        let on_page = refresh.clone();
-        pages.connect_visible_child_name_notify(move |_| {
-            if let Some(m) = weak.upgrade() {
-                on_page(&m);
-            }
-        });
         let handler = Cell::new(Some(monitor.connect_geometry_notify(refresh)));
         let m = monitor.clone();
         button.connect_destroy(move |_| {
@@ -486,7 +482,6 @@ pub fn attach(
         card,
         slide,
         content,
-        pages,
         search,
         search_entry,
         search_status,
@@ -503,9 +498,9 @@ pub fn attach(
         list_scroll,
         tiles_box,
         rail,
-        rail_labels: RefCell::new(Vec::new()),
-        rail_open: Cell::new(false),
+        drawer,
         jump,
+        zoom,
         ctx: ctx.clone(),
         anim: Animator::new(
             "start-pane",
@@ -544,12 +539,22 @@ pub fn attach(
     me.build_list();
     me.build_tiles();
 
+    // The popup stays as tall as Start, so the empty part over search is
+    // outside of it.
+    let outside = gtk4::GestureClick::new();
+    outside.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = Rc::downgrade(&me);
+    outside.connect_pressed(move |g, _, _, y| {
+        if let Some(m) = weak.upgrade().filter(|m| !m.card.covers(y)) {
+            g.set_state(gtk4::EventSequenceState::Claimed);
+            m.close();
+        }
+    });
+    me.card.add_controller(outside);
+
     let weak = Rc::downgrade(&me);
     me.search_entry.connect_changed(move |entry| {
-        if let Some(m) = weak
-            .upgrade()
-            .filter(|m| m.pages.visible_child_name().as_deref() == Some("search"))
-        {
+        if let Some(m) = weak.upgrade().filter(|m| m.searching()) {
             m.update_search(&entry.text());
         }
     });
@@ -565,7 +570,7 @@ pub fn attach(
             }
             if let Some(m) = weak.upgrade() {
                 m.scope.set(scope);
-                if m.pages.visible_child_name().as_deref() == Some("search") {
+                if m.searching() {
                     m.update_search(&m.search_entry.text());
                     m.search_entry.grab_focus_without_selecting();
                 }
@@ -618,6 +623,8 @@ pub fn attach(
             if m.pop.is_visible() {
                 if m.closing.get() {
                     m.reopen();
+                } else if m.searching() && !forced {
+                    m.show_start();
                 } else {
                     m.close();
                 }
@@ -642,24 +649,26 @@ pub fn attach(
             }
             b.remove_css_class("glaze-open");
             m.set_rail(false);
-            m.jump.set_visible(false);
-            m.pages.set_visible_child_name("start");
-            m.search_generation.set(m.search_generation.get() + 1);
-            m.scopes[0].set_active(true);
-            m.search_entry.set_text("");
+            m.zoom.reset();
+            m.show_start();
         });
     }
     let weak = Rc::downgrade(&me);
     let button = button.downgrade();
     Box::new(move || {
         if let (Some(m), Some(b)) = (weak.upgrade(), button.upgrade()) {
-            // Search toggles like the Launcher button.
+            // Search toggles like the Launcher button, and each goes to its
+            // own page when the other one's is open.
             let just_closed = m.pop.is_autohide()
                 && m.closed_at
                     .get()
                     .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(250));
             if m.pop.is_visible() && !m.closing.get() {
-                m.close();
+                if m.searching() {
+                    m.close();
+                } else {
+                    m.show_search();
+                }
                 return;
             }
             if just_closed {
@@ -714,6 +723,9 @@ impl Pane {
                 }
             }),
         );
+        if let Some(be) = &self.ctx.backend {
+            be.popup_style("start");
+        }
         self.pop.popup();
         self.pop.grab_focus();
         if crate::backend::in_glaze_session() {
@@ -829,9 +841,7 @@ impl Pane {
         line.append(&icon);
         let l = gtk4::Label::new(Some(label));
         l.set_xalign(0.0);
-        l.set_visible(false);
         line.append(&l);
-        self.rail_labels.borrow_mut().push(l);
         b.set_child(Some(&line));
         let m = Rc::downgrade(self);
         b.connect_clicked(move |b| {
@@ -844,7 +854,7 @@ impl Pane {
 
     fn build_rail(self: &Rc<Self>) {
         let menu_b = self.rail_item("apps", Glyph::Window, "Launcher", |m, _| {
-            m.set_rail(!m.rail_open.get())
+            m.set_rail(!m.drawer.is_open())
         });
         self.rail.append(&menu_b);
         let spacer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -879,39 +889,7 @@ impl Pane {
 
     /// Expand the rail over the list (labels shown) or collapse it.
     fn set_rail(self: &Rc<Self>, open: bool) {
-        if self.rail_open.replace(open) == open {
-            return;
-        }
-        if open {
-            self.rail.add_css_class("glaze-rail-open");
-            for l in self.rail_labels.borrow().iter() {
-                l.set_visible(true);
-            }
-        }
-        let rail = self.rail.clone();
-        let me = Rc::downgrade(self);
-        let (from, to) = if open {
-            (RAIL, RAIL_OPEN)
-        } else {
-            (RAIL_OPEN, RAIL)
-        };
-        self.anim.animate(
-            "rail",
-            from as f64,
-            to as f64,
-            self.ctx.tokens.metrics.motion_menu_ms as f64,
-            move |v| rail.set_size_request(v.round() as i32, -1),
-            Some(Box::new(move || {
-                if let Some(m) = me.upgrade() {
-                    if !m.rail_open.get() {
-                        m.rail.remove_css_class("glaze-rail-open");
-                        for l in m.rail_labels.borrow().iter() {
-                            l.set_visible(false);
-                        }
-                    }
-                }
-            })),
-        );
+        self.drawer.set_open(open);
     }
 
     /// Windows 10 rail menu: opens straight above its button, left edges
@@ -978,13 +956,15 @@ impl Pane {
                 .unwrap_or('#');
             if current != Some(first) {
                 current = Some(first);
-                let hb = gtk4::Button::with_label(&first.to_string());
+                let hb = gtk4::Button::new();
+                let letter = gtk4::Label::new(Some(&first.to_string()));
+                letter.set_xalign(0.0);
+                hb.set_child(Some(&letter));
                 hb.add_css_class("glaze-start-letter");
-                hb.set_halign(gtk4::Align::Start);
                 let m = Rc::downgrade(self);
                 hb.connect_clicked(move |_| {
                     if let Some(m) = m.upgrade() {
-                        m.show_jump();
+                        m.show_jump(first);
                     }
                 });
                 self.list_box.append(&hb);
@@ -1042,61 +1022,104 @@ impl Pane {
         }
     }
 
-    fn show_jump(self: &Rc<Self>) {
+    /// Zoom out from the letter `at` to all of them.
+    fn show_jump(self: &Rc<Self>, at: char) {
         while let Some(c) = self.jump.first_child() {
             self.jump.remove(&c);
         }
-        let grid = gtk4::Grid::new();
-        grid.set_row_spacing(2);
-        grid.set_column_spacing(2);
         let present: Vec<char> = self.headers.borrow().iter().map(|(c, _)| *c).collect();
-        let letters: Vec<char> = std::iter::once('#').chain('A'..='Z').collect();
-        for (i, c) in letters.iter().enumerate() {
+        for (i, c) in std::iter::once('#').chain('A'..='Z').enumerate() {
             let b = gtk4::Button::with_label(&c.to_string());
             b.add_css_class("glaze-start-jump-key");
-            b.set_sensitive(present.contains(c));
-            let (m, c) = (Rc::downgrade(self), *c);
+            b.set_widget_name(&c.to_string());
+            b.set_sensitive(present.contains(&c));
+            let m = Rc::downgrade(self);
             b.connect_clicked(move |_| {
                 if let Some(m) = m.upgrade() {
                     m.jump_to(c);
                 }
             });
-            grid.attach(&b, (i % 4) as i32, (i / 4) as i32, 1, 1);
+            self.jump.attach(&b, (i % 4) as i32, (i / 4) as i32, 1, 1);
         }
-        self.jump.append(&grid);
-        self.jump.set_visible(true);
+        // The new keys have no place before the next layout.
+        let m = Rc::downgrade(self);
+        self.zoom.add_tick_callback(move |_, _| {
+            let Some(m) = m.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let Some((head, key)) = m.letter(at) else {
+                return glib::ControlFlow::Break;
+            };
+            if key.width() == 0 {
+                return glib::ControlFlow::Continue;
+            }
+            m.zoom.go(true, &head, &key);
+            key.grab_focus();
+            glib::ControlFlow::Break
+        });
     }
 
+    /// The header of `c` in the list, and its key among all letters.
+    fn letter(&self, c: char) -> Option<(gtk4::Widget, gtk4::Widget)> {
+        let headers = self.headers.borrow();
+        let (_, head) = headers.iter().find(|(h, _)| *h == c)?;
+        let mut keys = std::iter::successors(self.jump.first_child(), |k| k.next_sibling());
+        let key = keys.find(|k| k.widget_name() == c.to_string())?;
+        Some((head.clone(), key))
+    }
+
+    /// Zoom back in to the apps with `c`.
     fn jump_to(self: &Rc<Self>, c: char) {
-        self.jump.set_visible(false);
-        let target = self
-            .headers
-            .borrow()
-            .iter()
-            .find(|(h, _)| *h == c)
-            .map(|(_, w)| w.clone());
-        let Some(w) = target else { return };
-        let y = w
-            .compute_point(&self.list_box, &gtk4::graphene::Point::new(0.0, 0.0))
-            .map(|p| p.y() as f64)
-            .unwrap_or(0.0);
-        let adj = self.list_scroll.vadjustment();
-        let from = adj.value();
-        let to = y.min(adj.upper() - adj.page_size()).max(0.0);
-        self.anim.animate(
-            "scroll",
-            from,
-            to,
-            self.ctx.tokens.metrics.motion_menu_ms as f64,
-            move |v| adj.set_value(v),
-            None,
-        );
+        let Some((head, key)) = self.letter(c) else {
+            return;
+        };
+        if let Some(p) = head.compute_point(&self.list_box, &gtk4::graphene::Point::zero()) {
+            // The list is out of sight, so it can be there at once.
+            let adj = self.list_scroll.vadjustment();
+            adj.set_value(f64::from(p.y()).min(adj.upper() - adj.page_size()).max(0.0));
+        }
+        // Scrolling moves the header with the next layout.
+        let m = Rc::downgrade(self);
+        let waited = Cell::new(false);
+        self.zoom.add_tick_callback(move |_, _| {
+            if !waited.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(m) = m.upgrade() {
+                m.zoom.go(false, &head, &key);
+                head.grab_focus();
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    /// Zoom back in without going anywhere.
+    fn leave_jump(&self) {
+        let here = self.jump.focus_child().map(|k| k.widget_name());
+        let c = here.and_then(|n| n.chars().next()).unwrap_or('#');
+        let first = self.headers.borrow().first().map(|(c, _)| *c);
+        match self.letter(c).or_else(|| self.letter(first?)) {
+            Some((head, key)) => self.zoom.go(false, &head, &key),
+            None => self.zoom.reset(),
+        }
+    }
+
+    fn searching(&self) -> bool {
+        self.card.page() == SEARCH
+    }
+
+    /// Back to the apps, with nothing searched for.
+    fn show_start(&self) {
+        self.card.show(START, false);
+        self.search_generation.set(self.search_generation.get() + 1);
+        self.scopes[0].set_active(true);
+        self.search_entry.set_text("");
     }
 
     fn show_search(self: &Rc<Self>) {
-        self.jump.set_visible(false);
+        self.zoom.reset();
         self.set_rail(false);
-        self.pages.set_visible_child_name("search");
+        self.card.show(SEARCH, false);
         if self.search_entry.text().is_empty() {
             self.update_search("");
         }
@@ -1439,14 +1462,14 @@ impl Pane {
     }
 
     fn on_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
-        let searching = self.pages.visible_child_name().as_deref() == Some("search");
+        let searching = self.searching();
         if key == gdk::Key::Escape {
             if searching && !self.search_entry.text().is_empty() {
                 self.search_entry.set_text("");
                 self.search_entry.grab_focus();
-            } else if self.jump.is_visible() {
-                self.jump.set_visible(false);
-            } else if self.rail_open.get() {
+            } else if self.zoom.is_out() {
+                self.leave_jump();
+            } else if self.drawer.is_open() {
                 self.set_rail(false);
             } else {
                 self.close();

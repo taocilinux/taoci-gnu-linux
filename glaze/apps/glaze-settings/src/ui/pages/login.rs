@@ -9,6 +9,7 @@ use gtk4::{gio, glib};
 
 use super::wallpaper::{load_thumb, THUMB_H, THUMB_W};
 use crate::catalog::Page;
+use crate::ui::popup::PopUp;
 use crate::ui::widgets::{self, Card, PageBuilder};
 use crate::ui::App;
 
@@ -164,7 +165,7 @@ fn export(app: &App, name: &'static str, label: &str) -> gtk::Button {
                 {
                     app.toast_error(&err.to_string());
                 } else {
-                    app.toast("Login artwork exported", false);
+                    app.toast("Login artwork exported");
                 }
             });
         });
@@ -199,7 +200,7 @@ fn apply(app: &App, backend: &'static str, choice: &str, controls: &gtk::Box) {
                 if weak.upgrade().is_some() {
                     a.rebuild(None);
                 }
-                a.toast("Saved for the next login", false);
+                a.toast("Saved for the next login");
             }
             Ok(_) if proc.has_exited() && proc.exit_status() == 126 => {}
             Ok((_, err)) => a.toast_error(
@@ -334,15 +335,11 @@ pub fn build(app: &App) -> gtk::Widget {
         }
         Manager::Sddm => {
             let names = themes(root);
-            let choices: Vec<_> = names.iter().map(String::as_str).collect();
-            let dd = gtk::DropDown::from_strings(&choices);
+            let current = parse_key(&text, "Current");
+            let index = names.iter().position(|n| Some(n) == current.as_ref());
+            let dd = PopUp::new(&names, index.unwrap_or(0) as u32);
             dd.set_hexpand(true);
-            if let Some(index) = names
-                .iter()
-                .position(|n| Some(n) == parse_key(&text, "Current").as_ref())
-            {
-                dd.set_selected(index as u32);
-            }
+            dd.set_halign(gtk::Align::Start);
             if names.is_empty() {
                 row.append(&gtk::Label::new(Some("No themes installed")))
             } else {

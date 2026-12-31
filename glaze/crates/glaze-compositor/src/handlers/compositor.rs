@@ -46,6 +46,7 @@ impl CompositorHandler for State {
         use smithay::reexports::wayland_server::Resource;
         self.ghost_popup(surface);
         self.layer_seen.remove(&surface.id());
+        self.pops.remove(&surface.id());
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -151,6 +152,11 @@ impl State {
             }
             return;
         }
+        // One that is pulled goes by the pointer until it is let go.
+        if self.resizing.as_ref().is_some_and(|(r, _)| *r == id) {
+            self.refresh_titles();
+            return;
+        }
         if size_changed && !self.wm.is_tiled(&id) {
             self.wm.client_resized(&id, (outer_w, outer_h));
         }
@@ -186,6 +192,7 @@ impl State {
         e.rest = None;
         e.shown = false;
         e.anim = None;
+        e.body = None;
         e.morph = None;
         self.apply_layout(true);
     }

@@ -4,7 +4,7 @@
 export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/glaze-desktop --remap-path-prefix=$(CARGO_HOME)=/usr/share/cargo
 
 CORE := --features glaze-service/dbus \
-	-p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-x11 -p taoci-care
+	-p glaze-cli -p glaze-service -p glaze-session -p glaze-compositor -p glaze-lock-ui -p glaze-tui -p glaze-x11 -p taoci-care
 
 %:
 	dh $@

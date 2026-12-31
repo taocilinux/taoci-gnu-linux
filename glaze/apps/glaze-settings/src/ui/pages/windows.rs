@@ -123,7 +123,6 @@ pub fn build(app: &App) -> gtk::Widget {
             &labels,
             sel,
             Some(&format!("Workspace {}", ws + 1)),
-            false,
             move |a, i| {
                 let path = format!("windows.workspace_layouts.{}", ws + 1);
                 if i == 0 {

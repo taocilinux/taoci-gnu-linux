@@ -1,9 +1,10 @@
 //! Motion maths shared by the shell (and later the compositor).
 //!
 //! Smooth motion is a top priority (`docs/decisions.md`): every animated value
-//! is a **critically damped spring** solved analytically, so it is
-//! frame-rate independent (a dropped frame on llvmpipe just takes a bigger
-//! exact step), never overshoots, and can be **retargeted** mid-flight while
+//! is a **damped spring** solved analytically, so it is frame-rate
+//! independent (a dropped frame on llvmpipe just takes a bigger exact step),
+//! overshoots only as far as its bounce allows (not at all by default), and can
+//! be **retargeted** mid-flight while
 //! keeping its velocity (interruptible: hover in/out, a button that is added
 //! and then removed, a reorder during a reorder).
 //!
@@ -59,7 +60,7 @@ impl Default for MotionSettings {
 /// 0.1 % of its target: (1 + x)·e^(−x) = 0.001 → x ≈ 9.23.
 const SETTLE_OMEGA_T: f64 = 9.23;
 
-/// A critically damped spring towards `target`.
+/// A damped spring towards `target`, critically damped unless it has bounce.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring {
     pub value: f64,
@@ -67,6 +68,8 @@ pub struct Spring {
     pub target: f64,
     /// Natural frequency (rad/s); `INFINITY` = instant.
     omega: f64,
+    /// Damping ratio: 1 settles without overshoot, lower bounces.
+    damping: f64,
 }
 
 impl Spring {
@@ -82,7 +85,16 @@ impl Spring {
             velocity: 0.0,
             target: value,
             omega,
+            damping: 1.0,
         }
+    }
+
+    /// Overshoot on arrival, 0 (none) to 1 (16 % of the distance). It leaves
+    /// the pace alone, so a bouncy spring arrives as fast as a flat one.
+    pub fn with_bounce(mut self, bounce: f64) -> Self {
+        let bounce = if bounce.is_nan() { 0.0 } else { bounce };
+        self.damping = 1.0 - bounce.clamp(0.0, 1.0) / 2.0;
+        self
     }
 
     /// Change the settle time without disturbing position/velocity.
@@ -113,10 +125,20 @@ impl Spring {
         let w = self.omega;
         let x0 = self.value - self.target;
         let v0 = self.velocity;
-        let e = (-w * dt).exp();
-        let c = v0 + w * x0;
-        let x = (x0 + c * dt) * e;
-        let v = (v0 - w * c * dt) * e;
+        let (x, v) = if self.damping < 1.0 {
+            let decay = self.damping * w;
+            let wd = w * (1.0 - self.damping * self.damping).sqrt();
+            let e = (-decay * dt).exp();
+            let (sin, cos) = (wd * dt).sin_cos();
+            (
+                e * (x0 * cos + (v0 + decay * x0) / wd * sin),
+                e * (v0 * cos - (decay * v0 + w * w * x0) / wd * sin),
+            )
+        } else {
+            let e = (-w * dt).exp();
+            let c = v0 + w * x0;
+            ((x0 + c * dt) * e, (v0 - w * c * dt) * e)
+        };
         self.value = self.target + x;
         self.velocity = v;
         if self.is_settled() {
@@ -180,6 +202,63 @@ mod tests {
             min = min.min(s.value);
         }
         (min, max)
+    }
+
+    /// Peak past the target, in percent of the distance.
+    fn overshoot(bounce: f64, dt: f64) -> f64 {
+        let mut s = Spring::new(0.0, 200.0).with_bounce(bounce);
+        s.retarget(1000.0);
+        run(&mut s, dt, 1.0).1 / 10.0 - 100.0
+    }
+
+    #[test]
+    fn bounce_sets_the_overshoot() {
+        assert!(overshoot(0.0, 0.0005) <= 0.0);
+        assert!((overshoot(0.5, 0.0005) - 2.8).abs() < 0.1);
+        assert!((overshoot(0.9, 0.0005) - 12.6).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_bouncy_spring_is_the_same_curve_at_any_frame_rate() {
+        for bounce in [0.0, 0.5, 0.9, 1.0] {
+            let at = |steps: u32| {
+                let mut s = Spring::new(0.0, 200.0).with_bounce(bounce);
+                s.retarget(1000.0);
+                for _ in 0..steps {
+                    s.step(0.1 / f64::from(steps));
+                }
+                (s.value, s.velocity)
+            };
+            let (x, v) = at(1);
+            for steps in [6, 9, 12, 100] {
+                let (x2, v2) = at(steps);
+                assert!((x - x2).abs() < 1e-6, "bounce {bounce}: {x} {x2}");
+                assert!((v - v2).abs() < 1e-4, "bounce {bounce}: {v} {v2}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bouncy_spring_keeps_its_speed_when_retargeted_and_comes_to_rest() {
+        let mut s = Spring::new(0.0, 200.0).with_bounce(0.9);
+        s.retarget(1000.0);
+        s.step(0.04);
+        let (x, v) = (s.value, s.velocity);
+        s.retarget(0.0);
+        assert_eq!((s.value, s.velocity), (x, v));
+        run(&mut s, 1.0 / 120.0, 1.0);
+        assert_eq!((s.value, s.velocity), (0.0, 0.0));
+    }
+
+    #[test]
+    fn bounce_is_clamped_and_instant_stays_instant() {
+        for bad in [-1.0, f64::NAN] {
+            assert!(overshoot(bad, 0.001) <= 0.0);
+        }
+        assert!((overshoot(9.0, 0.0005) - overshoot(1.0, 0.0005)).abs() < 1e-9);
+        let mut s = Spring::new(0.0, 0.0).with_bounce(1.0);
+        s.retarget(5.0);
+        assert_eq!(s.value, 5.0);
     }
 
     #[test]

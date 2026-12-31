@@ -3,6 +3,8 @@
 //! undo).
 
 pub mod pages;
+pub mod popup;
+pub mod stage;
 pub mod widgets;
 mod wincontrols;
 
@@ -49,6 +51,10 @@ pub struct AppInner {
     pub store: RefCell<Store>,
     pub window: gtk::ApplicationWindow,
     provider: gtk::CssProvider,
+    /// The settings this window was last styled for.
+    looks: RefCell<Option<(GlazeConfig, Option<toml::Value>)>>,
+    /// What the provider has.
+    css: RefCell<String>,
     stack: gtk::Stack,
     nav: gtk::ListBox,
     nav_rows: RefCell<Vec<(Page, gtk::ListBoxRow, gtk::Label)>>,
@@ -70,7 +76,9 @@ pub struct AppInner {
     reset_btn: gtk::Button,
     toast_revealer: gtk::Revealer,
     toast_label: gtk::Label,
-    toast_undo: gtk::Button,
+    saved: gtk::Revealer,
+    saved_label: gtk::Label,
+    saved_timer: RefCell<Option<glib::SourceId>>,
     toast_timer: RefCell<Option<glib::SourceId>>,
     tokens: RefCell<ThemeTokens>,
     icons: RefCell<Vec<ThemedIcon>>,
@@ -291,6 +299,16 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     reset_btn.set_icon_name("view-refresh-symbolic");
     header.pack_end(&reset_btn);
     header.pack_end(&undo_btn);
+    let saved = gtk::Revealer::new();
+    saved.set_transition_type(gtk::RevealerTransitionType::Crossfade);
+    saved.set_valign(gtk::Align::Center);
+    let saved_label = gtk::Label::new(None);
+    saved_label.add_css_class("fs-saved");
+    saved_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    saved_label.set_max_width_chars(60);
+    saved_label.set_accessible_role(gtk::AccessibleRole::Status);
+    saved.set_child(Some(&saved_label));
+    header.pack_end(&saved);
     window.set_titlebar(Some(&header));
 
     // ---- sidebar -----------------------------------------------------------
@@ -357,13 +375,11 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     toast_revealer.set_valign(gtk::Align::End);
     let toast = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     toast.add_css_class("fs-toast");
+    toast.add_css_class("fs-toast-error");
     let toast_label = gtk::Label::new(None);
     toast_label.set_max_width_chars(70);
     toast_label.set_wrap(true);
-    let toast_undo = gtk::Button::with_label("Undo");
-    toast_undo.add_css_class("fs-btn");
     toast.append(&toast_label);
-    toast.append(&toast_undo);
     toast.update_property(&[gtk::accessible::Property::Label("Status")]);
     toast_revealer.set_child(Some(&toast));
 
@@ -386,6 +402,8 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         store: RefCell::new(store),
         window: window.clone(),
         provider,
+        css: RefCell::default(),
+        looks: RefCell::default(),
         stack: stack.clone(),
         nav: nav.clone(),
         nav_rows: RefCell::new(Vec::new()),
@@ -406,7 +424,9 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
         reset_btn: reset_btn.clone(),
         toast_revealer,
         toast_label,
-        toast_undo: toast_undo.clone(),
+        saved,
+        saved_label,
+        saved_timer: RefCell::new(None),
         toast_timer: RefCell::new(None),
         tokens: RefCell::new(tokens),
         icons: RefCell::new(Vec::new()),
@@ -661,10 +681,6 @@ fn build(gapp: &gtk::Application, opts: &Options) -> App {
     }
     {
         let a = app.clone();
-        toast_undo.connect_clicked(move |_| a.undo());
-    }
-    {
-        let a = app.clone();
         reset_btn.connect_clicked(move |_| a.confirm_reset_section());
     }
     {
@@ -834,9 +850,17 @@ impl AppInner {
         self.tokens.borrow().clone()
     }
 
+    /// Every setting this window's own look can depend on.
+    fn look(&self) -> (GlazeConfig, Option<toml::Value>) {
+        let mut cfg = self.cfg();
+        cfg.lock = Default::default();
+        (cfg, self.extra("appearance.controls_left"))
+    }
+
     /// Re-emit CSS for the current configuration (the window is its own live
     /// preview) and recolour ink glyphs.
     pub fn apply_style(&self) {
+        self.looks.replace(Some(self.look()));
         let left = self
             .extra("appearance.controls_left")
             .and_then(|v| v.as_bool())
@@ -848,6 +872,7 @@ impl AppInner {
         }
         let cfg = self.cfg();
         let (tokens, _, _) = glaze_common::config_check::load_tokens(&effective_for_window(&cfg));
+        crate::knobs::engine(1.0 / duration_scale(&cfg).max(0.1), reduced_motion(&cfg));
         let inputs = StyleInputs {
             reduced_motion: reduced_motion(&cfg),
             duration_scale: duration_scale(&cfg),
@@ -858,8 +883,12 @@ impl AppInner {
                 &tokens,
             ),
         };
-        self.provider
-            .load_from_string(&style::css(&tokens, &inputs));
+        // Loading it styles every widget anew, which is felt.
+        let css = style::css(&tokens, &inputs);
+        if *self.css.borrow() != css {
+            self.provider.load_from_string(&css);
+            self.css.replace(css);
+        }
         if let Some(s) = gtk::Settings::default() {
             s.set_gtk_application_prefer_dark_theme(tokens.scheme == ColorScheme::Dark);
         }
@@ -869,6 +898,7 @@ impl AppInner {
             (tokens.metrics.motion_menu_ms as f64 * inputs.duration_scale).round() as u32
         };
         self.toast_revealer.set_transition_duration(ms);
+        self.saved.set_transition_duration(ms);
         let old = self.tokens.borrow();
         let recolor = old.palette.ink != tokens.palette.ink
             || old.palette.text_secondary != tokens.palette.text_secondary
@@ -1437,7 +1467,10 @@ impl AppInner {
     }
 
     pub fn after_change(self: &Rc<Self>, label: &str) {
-        self.apply_style();
+        // The lock screen's settings change nothing about this window.
+        if self.looks.borrow().as_ref() != Some(&self.look()) {
+            self.apply_style();
+        }
         self.sync_system_scheme();
         self.refresh_header();
         self.refresh_banner();
@@ -1451,7 +1484,7 @@ impl AppInner {
         cur.extend(added);
         drop(cur);
         notify_service();
-        self.toast(&format!("Saved: {label}"), true);
+        self.toast(&format!("Saved: {label}"));
     }
 
     pub fn undo(self: &Rc<Self>) {
@@ -1463,9 +1496,9 @@ impl AppInner {
                 let focus_id = self.focused_id();
                 self.rebuild(focus_id);
                 notify_service();
-                self.toast(&format!("Undone: {label}"), false);
+                self.toast(&format!("Undone: {label}"));
             }
-            Ok(None) => self.toast("Nothing to undo", false),
+            Ok(None) => self.toast("Nothing to undo"),
             Err(e) => self.toast_error(&e),
         }
     }
@@ -1483,7 +1516,7 @@ impl AppInner {
         let page = self.current.get();
         let changes = page.reset_changes();
         if changes.is_empty() {
-            self.toast(&format!("{} has nothing to reset", page.title()), false);
+            self.toast(&format!("{} has nothing to reset", page.title()));
             return;
         }
         let a = self.clone();
@@ -1539,36 +1572,35 @@ impl AppInner {
         }
     }
 
-    pub fn toast(self: &Rc<Self>, msg: &str, offer_undo: bool) {
-        self.toast_label.set_text(msg);
-        self.toast_undo
-            .set_visible(offer_undo && self.store.borrow().can_undo());
-        if let Some(c) = self.toast_revealer.child() {
-            c.remove_css_class("fs-toast-error");
-        }
-        self.show_toast();
+    /// Say what happened, beside the undo button and out of the way.
+    pub fn toast(self: &Rc<Self>, msg: &str) {
+        self.saved_label.set_text(msg);
+        self.saved_label.set_tooltip_text(Some(msg));
+        self.toast_revealer.set_reveal_child(false);
+        self.reveal(|a| (&a.saved, &a.saved_timer));
     }
 
     pub fn toast_error(self: &Rc<Self>, msg: &str) {
         self.toast_label.set_text(&format!("Not saved: {msg}"));
-        self.toast_undo.set_visible(false);
-        if let Some(c) = self.toast_revealer.child() {
-            c.add_css_class("fs-toast-error");
-        }
-        self.show_toast();
+        self.reveal(|a| (&a.toast_revealer, &a.toast_timer));
     }
 
-    fn show_toast(self: &Rc<Self>) {
-        self.toast_revealer.set_reveal_child(true);
-        if let Some(id) = self.toast_timer.borrow_mut().take() {
-            id.remove();
-        }
+    /// Show it for a while.
+    fn reveal(
+        self: &Rc<Self>,
+        what: fn(&AppInner) -> (&gtk::Revealer, &RefCell<Option<glib::SourceId>>),
+    ) {
+        let (revealer, timer) = what(self);
+        revealer.set_reveal_child(true);
         let a = self.clone();
         let id = glib::timeout_add_local_once(Duration::from_millis(4500), move || {
-            a.toast_timer.borrow_mut().take();
-            a.toast_revealer.set_reveal_child(false);
+            let (revealer, timer) = what(&a);
+            timer.borrow_mut().take();
+            revealer.set_reveal_child(false);
         });
-        *self.toast_timer.borrow_mut() = Some(id);
+        if let Some(old) = timer.borrow_mut().replace(id) {
+            old.remove();
+        }
     }
 }
 

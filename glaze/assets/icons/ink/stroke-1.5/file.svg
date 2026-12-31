@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<title>File</title>
+<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<path class="glaze-fill" d="M6.5 3.5H13.5L18.5 8.5V19.5A1 1 0 0 1 17.5 20.5H6.5A1 1 0 0 1 5.5 19.5V4.5A1 1 0 0 1 6.5 3.5Z" fill="currentColor" fill-opacity="0" stroke="none"/>
+<path d="M6.5 3.5H13.5L18.5 8.5V19.5A1 1 0 0 1 17.5 20.5H6.5A1 1 0 0 1 5.5 19.5V4.5A1 1 0 0 1 6.5 3.5Z"/>
+<path d="M13.5 3.5V8.5H18.5"/>
+<path d="M8.75 13H15.25"/>
+<path d="M8.75 16.5H13"/>
+</g></svg>

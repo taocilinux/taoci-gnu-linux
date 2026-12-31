@@ -684,12 +684,13 @@ fn render_surface(state: &mut State, crtc: crtc::Handle) {
     let mut output = None;
     let mut refresh = Duration::from_millis(16);
     let t0 = Instant::now();
+    state.tick_bodies();
     if let Some(gpu) = data.gpu.as_mut() {
         if let Some(s) = gpu.surfaces.get_mut(&crtc) {
             s.dirty = false;
             output = Some(s.output.clone());
             refresh = s.refresh;
-            let clear = if state.locked {
+            let clear = if state.covered() {
                 state.palette.title_bg_inactive.premultiplied()
             } else {
                 state.palette.desktop.premultiplied()

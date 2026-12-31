@@ -11,6 +11,9 @@ glaze-common = { workspace = true }
 # Window-management *policy* (snapping geometry, tiling, keymap). Portable, so
 # the compositor applies the same tested rules the shell displays.
 glaze-wm = { path = "../glaze-wm" }
+# How windows move, the same as in the motion preview. GPL-3.0-or-later, so the
+# built compositor is too. The sources in this crate stay MIT.
+glaze-motion = { path = "../glaze-motion" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Pure-Rust glyph rasteriser for Glaze-drawn title bars (portable, so the frame

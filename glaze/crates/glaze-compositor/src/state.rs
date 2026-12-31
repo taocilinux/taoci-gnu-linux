@@ -46,11 +46,16 @@ use smithay::wayland::shm::ShmState;
 use smithay::wayland::viewporter::ViewporterState;
 use tracing::{debug, info, warn};
 
+use glaze_motion::body::{self, Body, Held, NECK};
+use glaze_motion::motion::Params;
+use glaze_motion::sysanim::Speed;
+
 use crate::anim::{AnimKind, FrameStats, MotionConfig, RectF, WindowAnim};
 use crate::backend::BackendData;
 use crate::foreign_toplevel::WlrForeignToplevelState;
 use crate::frame::{Button, Insets, Palette, TitleState};
 use crate::render::FrameParts;
+use crate::soft::Soft;
 use crate::wm::WindowManager;
 
 /// Logical seat name.
@@ -87,6 +92,10 @@ pub struct WindowEntry {
     pub ssd: bool,
     /// The outer rect last applied (what the window rests at).
     pub rest: Option<Rect>,
+    /// How it moves and what shape it has, from the first time it is placed.
+    pub body: Option<Body>,
+    pub soft: Soft,
+    /// Only for the slide to another workspace.
     pub anim: Option<WindowAnim>,
     /// In the render list. A minimising window stays shown until its
     /// animation ends.
@@ -101,6 +110,10 @@ pub struct WindowEntry {
     pub csd_requests: u8,
     /// Snapshot (old outer rect + textures) shown during a size morph.
     pub morph: Option<(Rect, Vec<GhostSurface>)>,
+    /// Where the change of place it is in began.
+    pub resize_from: [f64; 4],
+    /// When the client drew the size of this change.
+    pub answered: Option<Duration>,
     /// Previous title bar and when the crossfade to the new one started.
     pub prev_title: Option<(TitleBuffer, Duration)>,
 }
@@ -112,6 +125,8 @@ impl WindowEntry {
             window,
             ssd: false,
             rest: None,
+            body: None,
+            soft: Soft::default(),
             anim: None,
             shown: false,
             title_state: None,
@@ -122,32 +137,35 @@ impl WindowEntry {
             parts: FrameParts::default(),
             csd_requests: 0,
             morph: None,
+            resize_from: [0.0; 4],
+            answered: None,
             prev_title: None,
         }
     }
 
-    /// Keep the pre-resize texture while shrinking. A fast client can
-    /// commit the smaller layout on frame two; stretching that layout back
-    /// to the old bounds would enlarge its contents before shrinking them.
+    /// Send it to `rect`. The pre-resize texture is kept while it shrinks: a
+    /// fast client can commit the smaller layout on frame two, and stretching
+    /// that back to the old bounds would enlarge its contents first.
     pub(crate) fn start_resize(
         &mut self,
-        anim: WindowAnim,
+        rect: Rect,
         insets: Insets,
         backend: Option<&mut crate::backend::BackendData>,
-        now: Duration,
+        go: impl FnOnce(&mut Body),
     ) {
-        if anim.is_done(now) {
-            self.anim = None;
-            self.morph = None;
+        let Some(body) = &mut self.body else {
             return;
-        }
-        if !self
-            .anim
-            .is_some_and(|a| matches!(a.kind, AnimKind::Move | AnimKind::Unsnap) && !a.is_done(now))
-        {
+        };
+        let from = body.now();
+        let resting = body.rect.iter().all(|s| s.is_settled());
+        go(body);
+        if resting {
             self.morph = None;
         }
-        if self.morph.is_none() && (anim.to.w < anim.from.w || anim.to.h < anim.from.h) {
+        self.resize_from = from;
+        self.answered = None;
+        let to = body_rect(rect);
+        if self.morph.is_none() && (to[2] != from[2] || to[3] != from[3]) {
             let size = self.window.geometry().size;
             if let Some(backend) = backend.filter(|_| size.w > 0 && size.h > 0) {
                 let surfaces = backend.capture_window(&self.window);
@@ -157,7 +175,21 @@ impl WindowEntry {
                 }
             }
         }
-        self.anim = Some(anim);
+        if body.rect.iter().all(|s| s.is_settled()) {
+            self.morph = None;
+        }
+    }
+
+    /// How far a change of place has come, from 0 to 1.
+    pub(crate) fn resized(&self) -> f64 {
+        let Some(body) = &self.body else {
+            return 1.0;
+        };
+        let (now, to) = (body.now(), body.goal());
+        let left = (0..4)
+            .filter(|i| (to[*i] - self.resize_from[*i]).abs() > 1.0)
+            .map(|i| ((to[i] - now[i]) / (to[i] - self.resize_from[i])).abs());
+        1.0 - left.fold(0.0, f64::max).min(1.0)
     }
 
     /// The xdg toplevel (`None` for an X11 window).
@@ -214,22 +246,23 @@ pub struct TitleBuffer {
 impl TitleBuffer {
     pub fn paint(state: TitleState, palette: &Palette, font: Option<&ab_glyph::FontVec>) -> Self {
         let canvas = crate::frame::paint_title_bar(&state, palette, font);
+        let k = canvas.scale;
         // Opaque below the rounded corners: lets the damage tracker
         // skip what is underneath the title bar.
         let opaque = smithay::utils::Rectangle::new(
-            (0, 5).into(),
-            (canvas.width, (canvas.height - 5).max(0)).into(),
+            (0, 5 * k).into(),
+            (canvas.width, (canvas.height - 5 * k).max(0)).into(),
         );
         Self {
             buffer: MemoryRenderBuffer::from_slice(
                 &canvas.data,
                 smithay::backend::allocator::Fourcc::Argb8888,
                 (canvas.width, canvas.height),
-                1,
+                k,
                 smithay::utils::Transform::Normal,
                 Some(vec![opaque]),
             ),
-            size: (canvas.width, canvas.height),
+            size: (canvas.width / k, canvas.height / k),
             state,
         }
     }
@@ -239,6 +272,8 @@ impl TitleBuffer {
 pub struct PopupFrame {
     pub parent: smithay::reexports::wayland_server::backend::ObjectId,
     pub rest: Rect,
+    /// Without the shadow.
+    pub inner: Rect,
     pub surfaces: Vec<GhostSurface>,
 }
 
@@ -255,6 +290,24 @@ pub struct Ghost {
     pub title_buffer: Option<TitleBuffer>,
     pub parts: FrameParts,
     pub anim: WindowAnim,
+    /// For a window, which keeps the shape it had.
+    pub body: Option<(Body, Soft)>,
+    /// For a popup or notice, with its part inside the shadow.
+    pub pop: Option<(crate::pop::Pop, Rect)>,
+}
+
+impl Ghost {
+    pub fn done(&self, now: Duration) -> bool {
+        match (&self.body, &self.pop) {
+            (Some((body, _)), _) => body.closed(),
+            (_, Some((pop, _))) => pop.gone(),
+            _ => self.anim.is_done(now),
+        }
+    }
+}
+
+pub fn body_rect(r: Rect) -> [f64; 4] {
+    [r.x, r.y, r.w, r.h].map(f64::from)
 }
 
 /// Startup options.
@@ -317,6 +370,10 @@ pub struct State {
     pub x11_override: Vec<smithay::xwayland::X11Surface>,
     /// ext-session-lock is active: only lock surfaces are drawn and get input.
     pub locked: bool,
+    /// What each output's lock surface shows, for after it is gone.
+    pub lock_shots: std::collections::HashMap<String, Vec<GhostSurface>>,
+    /// The desktop on its way back after unlocking.
+    pub flight: Option<crate::flight::Flight>,
     pub lock_surfaces: Vec<(Output, smithay::wayland::session_lock::LockSurface)>,
     pub last_locker_spawn: Option<Instant>,
     /// logind (DRM session only): lid inhibitor, sleep inhibitor, power calls.
@@ -409,10 +466,23 @@ pub struct State {
     pub frame_ema_ms: f64,
     /// Active workspace at the last layout (for slide direction).
     pub last_workspace: u32,
+    /// When the bodies were moved last, or nothing after a pause.
+    last_tick: Option<Duration>,
+    /// The window held by its title bar, where it should be, and at which share
+    /// of its width it is held.
+    pub held: Option<(String, Rect, f64)>,
+    /// Speed of the pointer that holds it.
+    pub drag_speed: Speed,
+    /// The last press on the taskbar or a menu. An app that starts right after
+    /// comes out of there.
+    pub shell_press: Option<(Duration, (f64, f64))>,
     /// When the Alt+Tab card appeared (fade/scale in).
     pub switcher_since: Duration,
-    /// When the session got locked (lock surface fade-in).
-    pub locked_since: Duration,
+    /// When the first lock surface came up, which fades in from there.
+    pub locked_since: Option<Duration>,
+    /// Told once nothing but the lock screen is visible. Until then the
+    /// desktop is still drawn below it.
+    pub locking: Option<smithay::wayland::session_lock::SessionLocker>,
     /// Log-out fade: when it started (the compositor exits at its end).
     pub exit_fade: Option<Duration>,
     pub fade_buf: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -425,9 +495,22 @@ pub struct State {
     pub resizing: Option<(String, crate::frame::Edges)>,
     /// Drag-to-edge snap target shown while moving a window.
     pub(crate) snap_panel: Option<crate::render::snap_ui::Panel>,
+    /// The one before, on its way out.
+    pub(crate) snap_left: Option<crate::render::snap_ui::Panel>,
     pub(crate) snap_release: Option<u32>,
     pub snap_preview: Option<SnapPreview>,
     pub preview_parts: FrameParts,
+    /// Shell popups on their way in, by surface.
+    pub pops: std::collections::HashMap<
+        smithay::reexports::wayland_server::backend::ObjectId,
+        crate::pop::Pop,
+    >,
+    /// What the shell asked for its next popup.
+    pub next_popup: Option<String>,
+    pub previews: crate::pop::Previews,
+    /// Blur behind the taskbar and menus.
+    pub panes: crate::glass::Panes,
+    pub pane_look: crate::glass::Look,
     /// Task-button rectangles (global) reported by the shell: minimise and
     /// restore animate to/from them.
     pub minimize_rects: std::collections::HashMap<String, Rect>,
@@ -580,6 +663,8 @@ impl State {
             core: None,
             x11_override: Vec::new(),
             locked: false,
+            lock_shots: Default::default(),
+            flight: None,
             lock_surfaces: Vec::new(),
             last_locker_spawn: None,
             logind: None,
@@ -638,13 +723,19 @@ impl State {
             config_look: None,
             motion_override: options.motion_override,
             snap_panel: None,
+            snap_left: None,
             snap_release: None,
             snap_preview: None,
             resizing: None,
             frame_ema_ms: 0.0,
             last_workspace: 0,
+            last_tick: None,
+            held: None,
+            drag_speed: Speed::default(),
+            shell_press: None,
             switcher_since: Duration::ZERO,
-            locked_since: Duration::ZERO,
+            locked_since: None,
+            locking: None,
             exit_fade: None,
             fade_buf: Default::default(),
             layer_seen: Default::default(),
@@ -657,6 +748,11 @@ impl State {
             workspace_slide: None,
             overview_press: None,
             overview_drag: None,
+            pops: Default::default(),
+            next_popup: None,
+            previews: Default::default(),
+            panes: Default::default(),
+            pane_look: Default::default(),
             minimize_rects: Default::default(),
         })
     }
@@ -771,7 +867,12 @@ impl State {
                 reduced: c.appearance.reduced_motion || c.motion.style == MotionStyle::Off,
                 intensity: crate::anim::Intensity::parse(&c.motion.intensity).unwrap_or_default(),
                 low_power: self.motion.low_power,
+                bounce: c.motion.bounce,
+                blur: c.motion.blur,
             };
+            let look = crate::glass::Look::new(&c.motion);
+            self.needs_redraw |= look != self.pane_look;
+            self.pane_look = look;
             if motion != self.motion {
                 info!(speed = motion.speed, reduced = motion.reduced, intensity = ?motion.intensity, "motion from config");
                 self.motion = motion;
@@ -893,13 +994,22 @@ impl State {
         let now = self.now();
         self.windows
             .iter()
-            .any(|w| w.anim.is_some_and(|a| !a.is_done(now)))
+            .any(|w| {
+                w.anim.is_some_and(|a| !a.is_done(now))
+                    || w.body.as_ref().is_some_and(|b| w.shown && b.moving())
+            })
+            // A drag needs the clock even while the pointer rests.
+            || self.held.is_some()
             || self.overview_anim.is_some_and(|a| !a.is_done(now))
             || self
                 .workspace_slide
                 .as_ref()
                 .is_some_and(|slide| slide.settling())
             || !self.ghosts.is_empty()
+            || self.flight.is_some()
+            || self.snap_left.is_some()
+            || self.snap_panel.as_ref().is_some_and(|p| p.moving())
+            || self.pops.values().any(crate::pop::Pop::moving)
             || self
                 .snap_preview
                 .as_ref()
@@ -913,8 +1023,10 @@ impl State {
                 && now.saturating_sub(self.switcher_since)
                     < self.motion.duration(crate::anim::durations::SWITCHER))
             || (self.locked
-                && now.saturating_sub(self.locked_since)
-                    < self.motion.duration(crate::anim::durations::LOCK))
+                && (self.locking.is_some()
+                    || self.locked_since.is_some_and(|t| {
+                        now.saturating_sub(t) < self.motion.duration(crate::anim::durations::LOCK)
+                    })))
             || self.exit_fade.is_some()
             || crate::core_shell::animating(self)
             || self
@@ -1008,48 +1120,229 @@ impl State {
     }
 
     pub(crate) fn update_snap_minimum(&mut self, index: usize, id: &str) {
+        self.wm.set_min_outer(id, self.limits(index).0);
+    }
+
+    /// The least and most a window can be, with its frame.
+    fn limits(&self, index: usize) -> ((i32, i32), (i32, i32)) {
         use smithay::wayland::{compositor::with_states, shell::xdg::SurfaceCachedState};
         let entry = &self.windows[index];
-        let size = if let Some(top) = entry.toplevel() {
+        let (min, max) = if let Some(top) = entry.toplevel() {
             with_states(top.wl_surface(), |states| {
-                states
-                    .cached_state
-                    .get::<SurfaceCachedState>()
-                    .current()
-                    .min_size
+                let mut cached = states.cached_state.get::<SurfaceCachedState>();
+                (cached.current().min_size, cached.current().max_size)
             })
         } else {
-            entry.x11().and_then(|x| x.min_size()).unwrap_or_default()
+            let x11 = entry.x11();
+            (
+                x11.and_then(|x| x.min_size()).unwrap_or_default(),
+                x11.and_then(|x| x.max_size()).unwrap_or_default(),
+            )
         };
         let insets = if entry.ssd {
             Insets::FRAMED
         } else {
             Insets::NONE
         };
-        self.wm.set_min_outer(
-            id,
-            (
-                size.w.saturating_add(insets.left + insets.right),
-                size.h.saturating_add(insets.top + insets.bottom),
-            ),
-        );
+        let (w, h) = (insets.left + insets.right, insets.top + insets.bottom);
+        // 0 is no limit.
+        let most = |v: i32, frame| {
+            if v > 0 {
+                v.saturating_add(frame)
+            } else {
+                i32::MAX
+            }
+        };
+        (
+            (min.w.saturating_add(w), min.h.saturating_add(h)),
+            (most(max.w, w), most(max.h, h)),
+        )
     }
 
-    /// The close animation for a window that is going away, or `None` when
-    /// it is not on screen (hidden, or already flying to the taskbar or off
-    /// to another workspace) or motion is off. A window closed mid-animation
-    /// fades on from where it is drawn.
-    pub fn close_anim(&self, entry: &WindowEntry) -> Option<(Rect, WindowAnim)> {
+    pub(crate) fn size_limits(&self, id: &str) -> ((i32, i32), (i32, i32)) {
+        self.entry_for_id(id)
+            .map_or(((0, 0), (i32::MAX, i32::MAX)), |i| self.limits(i))
+    }
+
+    /// Let go after a resize: a window whose app took another size than it was
+    /// pulled to, as terminals do, gets that, and keeps its opposite edges.
+    pub(crate) fn settle_size(&mut self, id: &str, edges: crate::frame::Edges) {
+        let Some(i) = self.entry_for_id(id) else {
+            return;
+        };
+        let entry = &self.windows[i];
+        let (Some(rest), Some(toplevel)) = (entry.rest, entry.toplevel()) else {
+            return;
+        };
+        let answered =
+            toplevel.current_state().size == toplevel.with_pending_state(|state| state.size);
+        let size = entry.window.geometry().size;
+        let own = entry
+            .insets(&self.wm)
+            .outer(Rect::new(0, 0, size.w, size.h));
+        if !answered || size.w <= 0 || size.h <= 0 || (own.w, own.h) == (rest.w, rest.h) {
+            return;
+        }
+        let x = if edges.left {
+            rest.right() - own.w
+        } else {
+            rest.x
+        };
+        let y = if edges.top {
+            rest.bottom() - own.h
+        } else {
+            rest.y
+        };
+        self.wm.drag_geometry(id, Rect::new(x, y, own.w, own.h));
+        self.apply_layout(false);
+    }
+
+    /// The motion settings as the springs take them.
+    pub fn params(&self) -> Params {
+        use crate::anim::Intensity;
+        let m = &self.motion;
+        let time = match m.intensity {
+            Intensity::Off => 1.0,
+            other => other.time(),
+        };
+        Params {
+            bounce: match m.intensity {
+                Intensity::Low => m.bounce * 0.5,
+                _ => m.bounce,
+            },
+            speed: 1.0 / (m.speed.clamp(0.1, 5.0) * time),
+            blur: m.blur,
+            // Glaze Core stays flat, and so does a software renderer.
+            core: m.low_power || self.core.is_some(),
+            reduced: m.reduced || m.intensity == Intensity::Off,
+        }
+    }
+
+    /// A window's button on the taskbar, or a place at the bottom edge.
+    pub fn task_button(&self, id: Option<&str>, rest: Rect) -> (Rect, bool) {
+        let known = id.and_then(|id| {
+            let set = self.minimize_rects.get(id).copied();
+            set.or_else(|| self.wlr_foreign_toplevel.rectangle(id))
+        });
+        let rect = known.unwrap_or_else(|| default_minimize_target(rest, self.wm.output()));
+        (rect, known.is_some())
+    }
+
+    /// Move every window on to the time of this frame. Call it once for each
+    /// frame that is drawn.
+    pub fn tick_bodies(&mut self) {
+        let now = self.now();
+        let dt = match self.last_tick {
+            // After a pause the first frame starts the clock.
+            None => 0.0,
+            Some(last) => now.saturating_sub(last).as_secs_f64().min(0.1),
+        };
+        // Two screens can ask within the same moment.
+        if self.last_tick.is_some() && dt < 0.001 {
+            return;
+        }
+        let p = self.params();
+        body::engine(&p);
+        let v = self.drag_speed.get(now.as_secs_f32());
+        let focused = self.wm.focused().map(str::to_owned);
+        let buttons: Vec<body::Button> = self
+            .windows
+            .iter()
+            .map(|e| {
+                neck(
+                    self.task_button(e.id.as_deref(), e.rest.unwrap_or(self.wm.output()))
+                        .0,
+                )
+            })
+            .collect();
+        for (entry, button) in self.windows.iter_mut().zip(buttons) {
+            let Some(body) = &mut entry.body else {
+                continue;
+            };
+            let held = self.held.as_ref();
+            let held = held.filter(|(id, ..)| entry.id.as_ref() == Some(id));
+            let held = held.map(|(_, to, share)| Held {
+                to: body_rect(*to),
+                share: *share,
+                speed: v,
+            });
+            let front = focused.is_some() && focused == entry.id;
+            body.advance(dt, &p, button, held, front);
+            entry.soft.tick(dt);
+        }
+        for ghost in &mut self.ghosts {
+            if let Some((body, soft)) = &mut ghost.body {
+                let button = neck(default_minimize_target(ghost.rest, self.wm.output()));
+                body.advance(dt, &p, button, None, false);
+                soft.tick(dt);
+            }
+            if let Some((pop, _)) = &mut ghost.pop {
+                pop.tick(dt);
+            }
+        }
+        for pop in self.pops.values_mut() {
+            pop.tick(dt);
+        }
+        let pointer = (self.pointer_location.x, self.pointer_location.y);
+        if let Some(panel) = &mut self.snap_panel {
+            panel.tick(dt, Some(pointer));
+        }
+        if let Some(panel) = &mut self.snap_left {
+            panel.tick(dt, None);
+            if !panel.moving() {
+                self.snap_left = None;
+                self.needs_redraw = true;
+            }
+        }
+        if let Some(flight) = &mut self.flight {
+            flight.tick(dt);
+            if flight.done() {
+                self.flight = None;
+                self.needs_redraw = true;
+            }
+        }
+        self.last_tick = self.animating().then_some(now);
+    }
+
+    /// Push the windows around `id` away from it.
+    fn ripple(&mut self, id: &str) {
+        let Some(from) = self
+            .entry_for_id(id)
+            .and_then(|i| self.windows[i].body.as_ref())
+            .map(Body::middle)
+        else {
+            return;
+        };
+        for entry in &mut self.windows {
+            if entry.id.as_deref() == Some(id) || !entry.shown {
+                continue;
+            }
+            if let Some(body) = &mut entry.body {
+                if !body.is_minimized && !body.docked {
+                    body.nudge(from);
+                }
+            }
+        }
+    }
+
+    /// What is left of a window that is going away, or `None` when it is not on
+    /// screen or motion is off. It closes from wherever it is, at the speed it
+    /// has.
+    pub fn close_anim(&self, entry: &mut WindowEntry) -> Option<(Rect, WindowAnim, (Body, Soft))> {
         let (Some(rest), true) = (entry.rest, entry.shown) else {
             return None;
         };
         let now = self.now();
-        let anim = match entry.anim.filter(|a| !a.is_done(now)) {
-            Some(a) if matches!(a.kind, AnimKind::Minimize | AnimKind::SlideOut) => return None,
-            Some(a) => WindowAnim::close_from(rest, a.sample(now), now, &self.motion),
-            None => WindowAnim::close(rest, now, &self.motion),
-        };
-        (!anim.is_done(now)).then_some((rest, anim))
+        if entry
+            .anim
+            .is_some_and(|a| a.kind == AnimKind::SlideOut && !a.is_done(now))
+        {
+            return None;
+        }
+        let mut body = entry.body.take()?;
+        body.close(&self.params());
+        let anim = WindowAnim::close(rest, now, &self.motion);
+        (!body.closed()).then(|| (rest, anim, (body, std::mem::take(&mut entry.soft))))
     }
 
     /// The toplevel role was destroyed: animate it out and forget it.
@@ -1062,10 +1355,15 @@ impl State {
         if let Some(handle) = &entry.ext_handle {
             self.foreign_toplevel_list_state.remove_toplevel(handle);
         }
+        let left = entry
+            .id
+            .is_some()
+            .then(|| self.close_anim(&mut entry))
+            .flatten();
         if let Some(id) = entry.id.as_deref() {
             info!(id = %id, "toplevel unmapped");
             self.wlr_foreign_toplevel_closed(id);
-            if let Some((rest, anim)) = self.close_anim(&entry) {
+            if let Some((rest, anim, body)) = left {
                 let surfaces = self.capture_surfaces(&entry.window);
                 if !surfaces.is_empty() {
                     self.ghosts.push(Ghost {
@@ -1076,6 +1374,8 @@ impl State {
                         title_buffer: entry.title_buffer.clone(),
                         parts: std::mem::take(&mut entry.parts),
                         anim,
+                        body: Some(body),
+                        pop: None,
                     });
                 }
             }
@@ -1095,7 +1395,7 @@ impl State {
     pub fn apply_layout(&mut self, animate: bool) {
         // A client acknowledging its new size triggers another layout pass.
         if self.snap_panel.as_ref().is_some_and(|p| !p.valid(self)) {
-            self.snap_panel = None;
+            crate::render::snap_ui::dismiss(self);
         }
         let ws_now = self.wm.active_workspace();
         let ws_dir: i32 = match ws_now.cmp(&self.last_workspace) {
@@ -1108,7 +1408,12 @@ impl State {
         let targets = self.wm.targets();
         let focused = self.wm.focused().map(str::to_owned);
         let motion = self.motion;
+        let in_overview = crate::render::overview::progress(self) > 0.0;
+        let params = self.params();
         let output_rect = self.wm.output();
+        let pulled = self.resizing.as_ref().map(|(id, _)| id.clone());
+        // Windows that others make room for.
+        let mut pushing = Vec::new();
 
         for i in 0..self.windows.len() {
             let Some(id) = self.windows[i].id.clone() else {
@@ -1120,11 +1425,11 @@ impl State {
             let minimized = managed.as_ref().is_some_and(|w| w.minimized);
             let tiled =
                 self.wm.is_tiled(&id) || managed.as_ref().is_some_and(|w| w.snapped.is_some());
-            let taskbar_rect = self
-                .minimize_rects
-                .get(&id)
-                .copied()
-                .or_else(|| self.wlr_foreign_toplevel.rectangle(&id));
+            let origin = self
+                .shell_press
+                .filter(|(t, _)| now.saturating_sub(*t) < Duration::from_secs(4))
+                .map(|(_, p)| p);
+            let is_held = self.held.as_ref().is_some_and(|(held, ..)| *held == id);
             let entry = &mut self.windows[i];
             match target {
                 Some(rect) => {
@@ -1160,35 +1465,50 @@ impl State {
                     }
                     entry.window.set_activated(activated);
 
-                    if animate {
-                        let running = entry.anim.filter(|a| !a.is_done(now));
-                        if entry.rest.is_none() {
-                            entry.anim = Some(WindowAnim::open(rect, now, &motion));
-                        } else if let Some(a) = running.filter(|a| a.kind == AnimKind::Minimize) {
-                            // Interrupted minimise: fly back from where it is.
-                            entry.anim = Some(a.reversed_to_restore(rect, now, &motion));
-                        } else if !entry.shown && ws_dir != 0 {
-                            // Workspace switch: slide in from the side.
-                            let from =
-                                RectF::from(rect).shifted(f64::from(ws_dir * output_rect.w), 0.0);
-                            entry.anim = Some(WindowAnim::slide_in(from, rect, now, &motion));
-                        } else if !entry.shown {
-                            let from = taskbar_rect
-                                .unwrap_or_else(|| default_minimize_target(rect, output_rect));
-                            info!(id = %id, from = ?from, to = ?rect, button = taskbar_rect.is_some(), "restore animation");
-                            entry.anim = Some(WindowAnim::restore(rect, from, now, &motion));
-                        } else if entry.rest != Some(rect) {
-                            let from = match running {
-                                Some(a) => a.sample(now).rect,
-                                None => RectF::from(entry.rest.unwrap_or(rect)),
-                            };
-                            entry.start_resize(
-                                WindowAnim::moving(from, rect, now, &motion),
-                                insets,
-                                self.backend.as_mut(),
-                                now,
-                            );
+                    let docked = maximized || fullscreen || tiled;
+                    let place = body_rect(rect);
+                    let slide = animate && !entry.shown && ws_dir != 0 && entry.rest.is_some();
+                    if !animate && !is_held {
+                        let body = entry.body.get_or_insert_with(|| Body::new(place));
+                        if pulled.as_deref() == Some(id.as_str()) {
+                            body.put(place);
+                            body.docked = docked;
+                        } else {
+                            // The client only caught up with its new size.
+                            body.settle(&params, place, docked);
                         }
+                    } else if slide {
+                        // Workspace switch: slide in from the side.
+                        let from =
+                            RectF::from(rect).shifted(f64::from(ws_dir * output_rect.w), 0.0);
+                        entry.anim = Some(WindowAnim::slide_in(from, rect, now, &motion));
+                        let mut body = Body::new(place);
+                        body.docked = docked;
+                        entry.body = Some(body);
+                    } else if let Some(body) = entry.body.as_mut().filter(|b| b.is_minimized) {
+                        if entry.rest != Some(rect) || !entry.shown {
+                            body.put(place);
+                        }
+                        if in_overview {
+                            // Its card already flies to its place.
+                            *body = Body::new(place);
+                        } else {
+                            info!(id = %id, "restore animation");
+                            body.minimize(&params, false);
+                            pushing.push(id.clone());
+                        }
+                        body.docked = docked;
+                    } else if entry.body.is_none() {
+                        let mut body = Body::open(&params, place, origin);
+                        body.docked = docked;
+                        entry.body = Some(body);
+                        self.shell_press = None;
+                        pushing.push(id.clone());
+                    } else if !is_held && entry.rest != Some(rect) {
+                        entry.start_resize(rect, insets, self.backend.as_mut(), |body| {
+                            body.go(&params, place, docked);
+                        });
+                        pushing.push(id.clone());
                     }
                     entry.rest = Some(rect);
                     entry.shown = true;
@@ -1199,10 +1519,9 @@ impl State {
                 None => {
                     if entry.shown {
                         self.space.unmap_elem(&entry.window);
-                        let still_minimizing = entry.anim.is_some_and(|a| {
-                            matches!(a.kind, AnimKind::Minimize | AnimKind::SlideOut)
-                                && !a.is_done(now)
-                        });
+                        let sliding = entry
+                            .anim
+                            .is_some_and(|a| a.kind == AnimKind::SlideOut && !a.is_done(now));
                         if !minimized && animate && ws_dir != 0 {
                             // Workspace switch: slide out to the other side.
                             if let Some(rest) = entry.rest {
@@ -1212,30 +1531,27 @@ impl State {
                                 continue;
                             }
                         }
-                        if minimized && animate && !still_minimizing {
-                            if let Some(rest) = entry.rest {
-                                let to = taskbar_rect
-                                    .unwrap_or_else(|| default_minimize_target(rest, output_rect));
-                                let from = match entry.anim.filter(|a| !a.is_done(now)) {
-                                    Some(a) => {
-                                        let r = a.sample(now).rect;
-                                        Rect::new(r.x as i32, r.y as i32, r.w as i32, r.h as i32)
-                                    }
-                                    None => rest,
-                                };
-                                info!(id = %id, from = ?from, to = ?to, button = taskbar_rect.is_some(), "minimise animation");
-                                entry.anim = Some(WindowAnim::minimize(from, to, now, &motion));
-                                // Stay shown until the animation ends.
+                        if let (true, Some(body)) = (minimized, &mut entry.body) {
+                            if animate && !body.is_minimized {
+                                info!(id = %id, "minimise animation");
+                                body.minimize(&params, true);
+                            }
+                            if body.is_minimized && body.bent() {
+                                // Stay shown until it is in the taskbar.
                                 continue;
                             }
                         }
-                        if !still_minimizing {
+                        if !sliding {
                             entry.shown = false;
                             entry.anim = None;
                         }
                     }
                 }
             }
+        }
+
+        for id in pushing {
+            self.ripple(&id);
         }
 
         // Stacking order: raise in WM order (bottom first) and keep
@@ -1308,21 +1624,30 @@ impl State {
         {
             return;
         }
-        let canvas =
-            crate::frame::paint_switcher(&rows, selected, &self.palette, self.title_font.as_ref());
+        let k = self.pixel_scale();
+        let font = self.title_font.as_ref();
+        let canvas = crate::frame::paint_switcher(&rows, selected, &self.palette, font, k);
         let buf = MemoryRenderBuffer::from_slice(
             &canvas.data,
             smithay::backend::allocator::Fourcc::Argb8888,
             (canvas.width, canvas.height),
-            1,
+            k,
             smithay::utils::Transform::Normal,
             None,
         );
         if self.switcher.is_none() {
             self.switcher_since = self.now();
         }
-        self.switcher = Some((rows, selected, buf, (canvas.width, canvas.height)));
+        self.switcher = Some((rows, selected, buf, (canvas.width / k, canvas.height / k)));
         self.needs_redraw = true;
+    }
+
+    /// Pixels to a unit for what is painted here, enough for the sharpest
+    /// screen.
+    pub fn pixel_scale(&self) -> i32 {
+        let scales = self.outputs.iter().map(|o| o.current_scale());
+        let most = scales.map(|s| s.fractional_scale()).fold(1.0, f64::max);
+        (most.ceil() as i32).clamp(1, 4)
     }
 
     /// Finish animations that ended: minimised windows stop being drawn.
@@ -1342,13 +1667,31 @@ impl State {
         for entry in &mut self.windows {
             if let Some(a) = entry.anim {
                 if a.is_done(now) {
-                    if matches!(a.kind, AnimKind::Minimize | AnimKind::SlideOut) {
+                    if a.kind == AnimKind::SlideOut {
                         entry.shown = false;
                     }
-                    entry.morph = None;
                     entry.anim = None;
                     self.needs_redraw = true;
                 }
+            }
+            let Some(body) = entry.body.as_ref().filter(|b| !b.bent()) else {
+                continue;
+            };
+            if body.is_minimized && entry.shown {
+                entry.shown = false;
+                self.needs_redraw = true;
+            }
+            if entry.morph.take().is_some() {
+                self.needs_redraw = true;
+            }
+            let flying = |f: &crate::flight::Flight| {
+                entry.id.as_deref().is_some_and(|id| f.window(id).is_some())
+            };
+            let panels = [&self.snap_panel, &self.snap_left];
+            let id = entry.id.as_deref();
+            let on_card = crate::render::snap_ui::place(panels, id, body.now()).is_some();
+            if !on_card && !self.flight.as_ref().is_some_and(flying) {
+                entry.soft.rest();
             }
         }
         let focus = self.motion.duration(crate::anim::durations::FOCUS);
@@ -1363,7 +1706,7 @@ impl State {
             }
         }
         let before = self.ghosts.len();
-        self.ghosts.retain(|g| !g.anim.is_done(now));
+        self.ghosts.retain(|g| !g.done(now));
         if self.ghosts.len() != before {
             self.needs_redraw = true;
         }
@@ -1371,6 +1714,7 @@ impl State {
 
     /// Repaint title bars whose state changed (title, focus, hover, width).
     pub fn refresh_titles(&mut self) {
+        let scale = self.pixel_scale();
         let focused = self.wm.focused().map(str::to_owned);
         for entry in &mut self.windows {
             if !entry.ssd {
@@ -1396,6 +1740,7 @@ impl State {
                 hovered: entry.hovered,
                 pressed: entry.pressed,
                 maximized: managed.is_some_and(|w| w.maximized),
+                scale,
             };
             if entry.title_state.as_ref() != Some(&state) {
                 // Focus changes crossfade the old title bar into the new.
@@ -1717,6 +2062,12 @@ pub fn default_minimize_target(rest: Rect, output: Rect) -> Rect {
     let w = (rest.w / 5).max(64);
     let h = (rest.h / 5).max(24);
     Rect::new(rest.x + (rest.w - w) / 2, output.bottom() - h, w, h)
+}
+
+/// Middle of a taskbar button, as a window is poured into it.
+pub fn neck(r: Rect) -> body::Button {
+    let mid = |at: i32, size: i32| f64::from(at) + f64::from(size) / 2.0;
+    (mid(r.x, r.w), mid(r.y, r.h), NECK)
 }
 
 /// Title and app id of any window (X11: title and WM_CLASS class).

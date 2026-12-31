@@ -35,6 +35,7 @@ impl Category {
 pub enum Page {
     Appearance,
     Wallpaper,
+    LockScreen,
     LoginScreen,
     Animation,
     Taskbar,
@@ -51,9 +52,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 15] = [
+    pub const ALL: [Page; 16] = [
         Page::Appearance,
         Page::Wallpaper,
+        Page::LockScreen,
         Page::LoginScreen,
         Page::Animation,
         Page::Taskbar,
@@ -73,6 +75,7 @@ impl Page {
         match self {
             Page::Appearance => "appearance",
             Page::Wallpaper => "wallpaper",
+            Page::LockScreen => "lock-screen",
             Page::LoginScreen => "login-screen",
             Page::Animation => "animation",
             Page::Taskbar => "taskbar",
@@ -98,6 +101,7 @@ impl Page {
         match self {
             Page::Appearance => "Appearance",
             Page::Wallpaper => "Wallpaper",
+            Page::LockScreen => "Lock screen",
             Page::LoginScreen => "Login screen",
             Page::Animation => "Animation",
             Page::Taskbar => "Taskbar",
@@ -118,6 +122,7 @@ impl Page {
         match self {
             Page::Appearance => "Theme, colour, shape, paper and type for every Glaze surface.",
             Page::Wallpaper => "The picture on the desktop, per scheme and per monitor.",
+            Page::LockScreen => "The picture, clock and colours you see while locked.",
             Page::LoginScreen => "Display manager and sign-in appearance.",
             Page::Animation => "How quickly and how smoothly things move.",
             Page::Taskbar => "Edge, size, buttons, sections, tray and clock.",
@@ -139,7 +144,8 @@ impl Page {
         match self {
             Page::Appearance => "appearance",
             Page::Wallpaper => "wallpaper",
-            Page::LoginScreen => "lock",
+            Page::LockScreen => "lock",
+            Page::LoginScreen => "login",
             Page::Animation => "animation",
             Page::Taskbar => "taskbar",
             Page::StartMenu => "start",
@@ -157,9 +163,11 @@ impl Page {
 
     pub const fn category(self) -> Category {
         match self {
-            Page::Appearance | Page::Wallpaper | Page::LoginScreen | Page::Animation => {
-                Category::Personalise
-            }
+            Page::Appearance
+            | Page::Wallpaper
+            | Page::LockScreen
+            | Page::LoginScreen
+            | Page::Animation => Category::Personalise,
             Page::Taskbar | Page::StartMenu | Page::Windows => Category::Desktop,
             _ => Category::System,
         }
@@ -186,6 +194,10 @@ impl Page {
                 "appearance.texture",
                 "appearance.texture_intensity",
                 "appearance.reduced_effects",
+                "motion.blur",
+                "motion.blur_style",
+                "motion.blur_strength",
+                "motion.blur_clarity",
                 "appearance.overrides",
                 "appearance.scale",
                 "appearance.font_scale",
@@ -201,6 +213,7 @@ impl Page {
                 m("desktop.show_icons"),
                 x("wallpaper"),
             ],
+            Page::LockScreen => vec![m("lock")],
             Page::Animation => vec![m("motion"), m("appearance.reduced_motion")],
             Page::Windows => vec![x("windows")],
             Page::Keyboard => vec![m("keyboard")],
@@ -370,6 +383,30 @@ pub const STATIC: &[Entry] = &[
         Shell,
     ),
     e(
+        "motion.blur_style",
+        Appearance,
+        "Blur",
+        "Blur",
+        "glass frosted liquid transparency transparent acrylic mica smooth off",
+        Shell,
+    ),
+    e(
+        "motion.blur_strength",
+        Appearance,
+        "Blur",
+        "Blur strength",
+        "glass hardness radius amount soft",
+        Shell,
+    ),
+    e(
+        "motion.blur_clarity",
+        Appearance,
+        "Blur",
+        "See-through",
+        "glass transparency transparent opacity taskbar start menu",
+        Shell,
+    ),
+    e(
         "appearance.reduced_effects",
         Appearance,
         "Accessibility",
@@ -448,6 +485,103 @@ pub const STATIC: &[Entry] = &[
         "Desktop",
         "Desktop icons",
         "shortcuts icons on desktop",
+        Shell,
+    ),
+    // Lock screen
+    e(
+        "lock.background",
+        LockScreen,
+        "Picture",
+        "Background",
+        "lock screen background wallpaper photo image hills desktop custom",
+        Shell,
+    ),
+    e(
+        "lock.wallpaper",
+        LockScreen,
+        "Picture",
+        "Your photos",
+        "lock screen background wallpaper picture photo image file browse add",
+        Shell,
+    ),
+    e(
+        "lock.clock",
+        LockScreen,
+        "Clock",
+        "Style",
+        "lock screen clock time font serif sans hide",
+        Shell,
+    ),
+    e(
+        "lock.clock_format",
+        LockScreen,
+        "Clock",
+        "Format",
+        "lock screen clock layout vertical stacked tall wide line",
+        Shell,
+    ),
+    e(
+        "lock.clock_color",
+        LockScreen,
+        "Clock",
+        "Colour",
+        "lock screen clock time date text colour color white",
+        Shell,
+    ),
+    e(
+        "lock.clock_size",
+        LockScreen,
+        "Clock",
+        "Size",
+        "lock screen clock time size bigger smaller scale",
+        Shell,
+    ),
+    e(
+        "lock.position",
+        LockScreen,
+        "Clock",
+        "Position",
+        "lock screen clock password left centre center right side move place",
+        Shell,
+    ),
+    e(
+        "lock.show_date",
+        LockScreen,
+        "Date and text",
+        "Date",
+        "lock screen date day clock",
+        Shell,
+    ),
+    e(
+        "lock.text",
+        LockScreen,
+        "Date and text",
+        "Your text",
+        "lock screen own text message name owner words custom",
+        Shell,
+    ),
+    e(
+        "lock.sheet",
+        LockScreen,
+        "Password",
+        "Field",
+        "lock screen password login colour color dark light sheet",
+        Shell,
+    ),
+    e(
+        "lock.match_picture",
+        LockScreen,
+        "Password",
+        "Colours from the picture",
+        "lock screen password login colour color wallpaper match theme",
+        Shell,
+    ),
+    e(
+        "lock.accent",
+        LockScreen,
+        "Password",
+        "Button",
+        "lock screen password colour color accent terracotta",
         Shell,
     ),
     // Login screen
@@ -1033,6 +1167,8 @@ mod tests {
             "panel.date_format",
             "panel.monitors",
             "desktop.wallpaper",
+            "lock.wallpaper",
+            "lock.clock_color",
             "appearance.theme_file",
             "appearance.accent",
             "appearance.radius",
@@ -1046,6 +1182,7 @@ mod tests {
                 "launcher",
                 "appearance",
                 "desktop",
+                "lock",
                 "motion",
                 "branding",
             ]

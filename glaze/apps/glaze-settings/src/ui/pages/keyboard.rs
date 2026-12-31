@@ -76,7 +76,6 @@ pub fn build(app: &App) -> gtk::Widget {
         &labels,
         selected,
         managed.or(problem.as_deref()),
-        true,
         move |app, index| {
             if index == 0 {
                 return app.remove(Doc::Main, "keyboard", "System keyboard layout");
@@ -105,14 +104,12 @@ pub fn build(app: &App) -> gtk::Widget {
     );
     if problem.is_some() {
         let subtitle = row.sub.clone();
-        layout.connect_selected_notify(move |layout| {
-            if layout.selected() != 0 {
+        layout.connect_picked(move |_, index| {
+            if index != 0 {
                 subtitle.set_visible(false);
             }
         });
     }
-    layout.add_css_class("fs-keyboard-layout");
-    limit_selected_label(&layout);
     layout.set_sensitive(managed.is_none());
     card.add(&row.root);
 
@@ -125,27 +122,4 @@ pub fn build(app: &App) -> gtk::Widget {
     card.add(&row.root);
     page.add(&card.frame);
     page.finish()
-}
-
-fn limit_selected_label(layout: &gtk::DropDown) {
-    // Keep GTK's full labels in the popup. Only the closed button needs a cap.
-    layout.set_list_factory(layout.factory().as_ref());
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
-        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-        let label = gtk::Label::new(None);
-        label.set_xalign(0.0);
-        label.set_max_width_chars(26);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        item.set_child(Some(&label));
-    });
-    factory.connect_bind(|_, item| {
-        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-        let label = item.child().and_downcast::<gtk::Label>().unwrap();
-        let value = item.item().and_downcast::<gtk::StringObject>().unwrap();
-        let text = value.string();
-        label.set_label(&text);
-        label.set_tooltip_text(Some(&text));
-    });
-    layout.set_factory(Some(&factory));
 }

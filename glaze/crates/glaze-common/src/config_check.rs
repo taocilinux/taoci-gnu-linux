@@ -21,7 +21,7 @@ use glaze_design::overrides::{contrast_issues, derive_accent_text, ThemeOverride
 use glaze_design::{Color, ThemeTokens};
 use toml::Value;
 
-use crate::config::{GlazeConfig, PanelSection, TrayItem};
+use crate::config::{GlazeConfig, PanelSection, TrayItem, LOCK_CLOCK_SIZES, LOCK_TEXT_MAX};
 
 /// Known paper texture set ids (`appearance.texture`).
 pub const TEXTURE_SETS: &[&str] = glaze_design::texture::SETS;
@@ -150,6 +150,10 @@ const OPTIONAL_KEYS: &[&str] = &[
     "panel.date_format",
     "panel.monitors",
     "desktop.wallpaper",
+    "lock.wallpaper",
+    "lock.clock_color",
+    "lock.clock_at",
+    "lock.sheet_at",
     "appearance.theme_file",
     "appearance.accent",
     "appearance.radius",
@@ -217,6 +221,12 @@ pub fn validate(c: &mut GlazeConfig) -> Vec<Issue> {
         d.desktop.wallpaper_dim,
     );
     range_f("motion.speed", &mut c.motion.speed, 0.25, 4.0, 1.0);
+    range_f("motion.bounce", &mut c.motion.bounce, 0.0, 1.0, 0.9);
+    let (least, most) = LOCK_CLOCK_SIZES;
+    range_f("lock.clock_size", &mut c.lock.clock_size, least, most, 1.0);
+    let m = &mut c.motion;
+    range_f("motion.blur_strength", &mut m.blur_strength, 0.0, 1.0, 0.5);
+    range_f("motion.blur_clarity", &mut m.blur_clarity, 0.1, 0.6, 0.38);
     if let Some(v) = c.appearance.stroke_weight.as_mut() {
         let mut x = *v;
         range_f("appearance.stroke_weight", &mut x, 0.0, 3.0, 1.0);
@@ -303,6 +313,37 @@ pub fn validate(c: &mut GlazeConfig) -> Vec<Issue> {
             ));
             c.appearance.accent = None;
         }
+    }
+    let lock = &mut c.lock;
+    if let Some(a) = lock.clock_color.clone() {
+        if let Err(e) = Color::from_hex(&a) {
+            issues.push(Issue::error(
+                "lock.clock_color",
+                format!("invalid colour \"{a}\" ({e}); ignored"),
+            ));
+            lock.clock_color = None;
+        }
+    }
+    for (key, at) in [
+        ("lock.clock_at", &mut lock.clock_at),
+        ("lock.sheet_at", &mut lock.sheet_at),
+    ] {
+        if at.is_some_and(|at| at.iter().any(|v| !(0.0..=1.0).contains(v))) {
+            issues.push(Issue::error(key, "outside the screen (0 to 1); ignored"));
+            *at = None;
+        }
+    }
+    if lock.text.chars().count() > LOCK_TEXT_MAX || lock.text.contains(char::is_control) {
+        issues.push(Issue::warning(
+            "lock.text",
+            format!("one line of up to {LOCK_TEXT_MAX} characters; the rest is cut"),
+        ));
+        lock.text = lock
+            .text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(LOCK_TEXT_MAX)
+            .collect();
     }
     if !TEXTURE_SETS.contains(&c.appearance.texture.as_str()) {
         issues.push(Issue::error(
@@ -793,5 +834,19 @@ panel_height = 38
             n += 1;
         }
         assert!(n >= 2, "expected shipped theme files in themes/");
+    }
+
+    #[test]
+    fn lock_screen_values_are_checked() {
+        let l = parse_checked(
+            "[lock]\nclock_color = \"red\"\nclock_size = 9\nclock_at = [0.5, 1.5]\n\
+             sheet_at = [0.5, 0.25]\ntext = \"two\\nlines\"\n",
+        );
+        let lock = &l.config.lock;
+        assert_eq!((&lock.clock_color, lock.clock_at), (&None, None));
+        assert_eq!(lock.clock_size, 1.0);
+        assert_eq!(lock.sheet_at, Some([0.5, 0.25]));
+        assert_eq!(lock.text, "twolines");
+        assert_eq!(l.issues.len(), 4, "{:?}", l.issues);
     }
 }

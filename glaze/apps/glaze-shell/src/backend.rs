@@ -224,6 +224,19 @@ impl Backend for AnimatedSway {
     ) -> Result<(), BackendError> {
         self.0.set_minimize_rects(rects)
     }
+    fn blur(&self) -> bool {
+        self.0.blur()
+    }
+    fn popup_style(&self, style: &str) {
+        self.0.popup_style(style)
+    }
+    fn set_previews(
+        &self,
+        size: (i32, i32),
+        rects: &[(String, i32, i32, i32, i32)],
+    ) -> Result<(), BackendError> {
+        self.0.set_previews(size, rects)
+    }
     fn subscribe(&self) -> Result<Box<dyn EventSource>, BackendError> {
         self.0.subscribe()
     }

@@ -1,10 +1,12 @@
 target/release/glaze usr/bin
 target/release/glaze-compositor usr/bin
+target/release/glaze-lock-ui usr/bin
 target/release/glaze-service usr/bin
 target/release/glaze-session usr/bin
 target/release/glaze-settings usr/bin
 target/release/glaze-shell usr/bin
 target/release/glaze-toplevel-ctl usr/bin
+target/release/glaze-tui usr/bin
 target/release/glaze-x11 usr/bin
 target/release/taoci-care usr/bin
 packaging/taocilinux/bin/glaze-amoled usr/bin

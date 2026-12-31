@@ -197,8 +197,12 @@ impl State {
         let mut entry = self.windows.remove(i);
         // Close animation from a snapshot of the last frame (as for Wayland
         // windows), so X11 windows sink and fade out too.
-        let close = entry.id.as_ref().and_then(|_| self.close_anim(&entry));
-        if let Some((rest, anim)) = close {
+        let close = entry
+            .id
+            .is_some()
+            .then(|| self.close_anim(&mut entry))
+            .flatten();
+        if let Some((rest, anim, body)) = close {
             let surfaces = self
                 .backend
                 .as_mut()
@@ -213,6 +217,8 @@ impl State {
                     title_buffer: entry.title_buffer.clone(),
                     parts: std::mem::take(&mut entry.parts),
                     anim,
+                    body: Some(body),
+                    pop: None,
                 });
             }
         }

@@ -1,7 +1,7 @@
 [package]
 name = "glaze-shell"
 description = "Glaze panel: bottom layer-shell taskbar, real .desktop launcher and clock (GTK4)."
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 authors = ["Glaze contributors"]
@@ -20,6 +20,9 @@ path = "src/main.rs"
 [dependencies]
 glaze-common = { path = "../../crates/glaze-common" }
 glaze-design = { path = "../../crates/glaze-design" }
+# The springs. Links sysanim, which is GPL, so the built shell is too. The
+# sources in this app stay MIT.
+glaze-motion = { path = "../../crates/glaze-motion" }
 glaze-service = { path = "../../crates/glaze-service" }
 glaze-shell-core = { path = "../../crates/glaze-shell-core" }
 # Real compositor state backend (Sway IPC / wlr-foreign-toplevel) for the
@@ -38,8 +41,8 @@ glaze-session = { path = "../../crates/glaze-session" }
 #   gtk4 0.11.5 exposes `CssProvider::load_from_string` behind `v4_12`;
 #   gtk4-layer-shell 0.8.1 provides every `LayerShell` trait method used here
 #   (init_layer_shell/set_namespace/set_anchor/set_exclusive_zone/set_layer/
-#   set_keyboard_mode). `v4_12` needs GTK >= 4.12; Fedora 40+ satisfies it.
-gtk4 = { version = "0.11", features = ["v4_12"] }
+#   set_keyboard_mode). `v4_14` (paths) needs GTK >= 4.14; Fedora 40+ satisfies it.
+gtk4 = { version = "0.11", features = ["v4_14"] }
 glaze-radios = { path = "../../crates/glaze-radios" }
 gtk4-layer-shell = "0.8"
 # X11 session (glaze-x11): `_GLAZE_LAYER` is set through GDK on the X window.

@@ -21,6 +21,9 @@ mod cli;
 mod colourscheme;
 mod desktop_apps;
 mod keys;
+#[cfg(target_os = "linux")]
+#[path = "../../glaze-shell/src/knobs.rs"]
+mod knobs;
 mod login;
 #[cfg(target_os = "linux")]
 use glaze_radios as radios;
